@@ -16,7 +16,11 @@ export default function Login() {
       const res = await axios.post('http://localhost:5000/api/auth/login', form)
       localStorage.setItem('token', res.data.token)
       localStorage.setItem('user', JSON.stringify(res.data.user))
-      navigate('/dashboard')
+      const role = res.data.user.role
+      if (role === 'student') navigate('/student-portal')
+      else if (role === 'teacher') navigate('/teacher-portal')
+      else if (role === 'hod') navigate('/hod-portal')
+      else navigate('/dashboard')
     } catch (err) {
       setError(err.response?.data?.message || 'Login failed')
     } finally {

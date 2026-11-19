@@ -22,6 +22,8 @@ app.use('/api/exams', require('./routes/exams.routes'));
 app.use('/api/timetable', require('./routes/timetable.routes'));
 app.use('/api/notices', require('./routes/notices.routes'));
 app.use('/api/courses', require('./routes/courses.routes'));
+app.use('/api/portal', require('./routes/portal.routes'));
+app.use('/api/notifications', require('./routes/notifications.routes'));
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'SMART CAMPUS API is running' });
