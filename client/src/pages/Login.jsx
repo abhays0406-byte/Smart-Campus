@@ -20,6 +20,8 @@ export default function Login() {
       if (role === 'student') navigate('/student-portal')
       else if (role === 'teacher') navigate('/teacher-portal')
       else if (role === 'hod') navigate('/hod-portal')
+      else if (role === 'parent') navigate('/parent-portal')
+      else if (role === 'director' || role === 'dean') navigate('/director')
       else navigate('/dashboard')
     } catch (err) {
       setError(err.response?.data?.message || 'Login failed')

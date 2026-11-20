@@ -149,4 +149,106 @@ router.get('/hod', protect, async (req, res) => {
   }
 })
 
+// Parent ka data - linked child ki info
+router.get('/parent', protect, async (req, res) => {
+  try {
+    const children = await pool.query(`
+      SELECT u.id, u.name, u.email,
+        sp.roll_number, sp.semester, sp.section, sp.admission_year,
+        d.name as department, d.code as dept_code, sp.department_id
+      FROM student_profiles sp
+      JOIN users u ON u.id = sp.user_id
+      JOIN departments d ON d.id = sp.department_id
+      JOIN guardian_student gs ON gs.student_id = u.id
+      WHERE gs.guardian_id = $1
+    `, [req.user.id])
+
+    if (!children.rows.length) {
+      return res.json({ children: [] })
+    }
+
+    const childrenData = await Promise.all(children.rows.map(async (child) => {
+      const [attendance, exams, fees, notices] = await Promise.all([
+        pool.query(`
+          SELECT subject,
+            COUNT(*) FILTER (WHERE status='present') as present,
+            COUNT(*) as total,
+            ROUND(COUNT(*) FILTER (WHERE status='present') * 100.0 / NULLIF(COUNT(*),0),1) as percentage
+          FROM attendance WHERE student_id = $1 GROUP BY subject
+        `, [child.id]),
+        pool.query(`
+          SELECT e.title, e.subject, e.exam_date, e.max_marks, er.marks_obtained
+          FROM examinations e
+          LEFT JOIN exam_results er ON er.exam_id = e.id AND er.student_id = $1
+          WHERE e.department_id = $2 AND e.semester = $3
+          ORDER BY e.exam_date DESC LIMIT 5
+        `, [child.id, child.department_id, child.semester]),
+        pool.query(`
+          SELECT fs.amount, fs.academic_year,
+            COALESCE(SUM(fp.amount_paid),0) as paid,
+            fs.amount - COALESCE(SUM(fp.amount_paid),0) as pending
+          FROM fee_structures fs
+          LEFT JOIN fee_payments fp ON fp.student_id = $1 AND fp.fee_structure_id = fs.id
+          WHERE fs.department_id = $2 AND fs.semester = $3
+          GROUP BY fs.id
+        `, [child.id, child.department_id, child.semester]),
+        pool.query(`
+          SELECT * FROM notices WHERE is_active = true
+          AND (target_role = 'all' OR target_role = 'parent' OR target_role = 'student')
+          ORDER BY created_at DESC LIMIT 5
+        `)
+      ])
+      return { ...child, attendance: attendance.rows, exams: exams.rows, fees: fees.rows, notices: notices.rows }
+    }))
+
+    res.json({ children: childrenData })
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// Director/Dean ka data
+router.get('/director', protect, async (req, res) => {
+  try {
+    const [depts, students, teachers, attendance, fees, recentExams] = await Promise.all([
+      pool.query(`
+        SELECT d.id, d.name, d.code,
+          COUNT(DISTINCT sp.user_id) as students,
+          COUNT(DISTINCT tp.user_id) as teachers,
+          ROUND(COUNT(a.id) FILTER (WHERE a.status='present') * 100.0 / NULLIF(COUNT(a.id),0),1) as attendance
+        FROM departments d
+        LEFT JOIN student_profiles sp ON sp.department_id = d.id
+        LEFT JOIN teacher_profiles tp ON tp.department_id = d.id
+        LEFT JOIN attendance a ON a.department_id = d.id AND a.date >= CURRENT_DATE - INTERVAL '30 days'
+        GROUP BY d.id ORDER BY d.name
+      `),
+      pool.query('SELECT COUNT(*) FROM student_profiles'),
+      pool.query('SELECT COUNT(*) FROM teacher_profiles'),
+      pool.query(`
+        SELECT ROUND(COUNT(*) FILTER (WHERE status='present') * 100.0 / NULLIF(COUNT(*),0),1) as percentage
+        FROM attendance WHERE date >= CURRENT_DATE - INTERVAL '30 days'
+      `),
+      pool.query('SELECT COALESCE(SUM(amount_paid),0) as total FROM fee_payments'),
+      pool.query(`
+        SELECT e.*, d.code as dept_code FROM examinations e
+        JOIN departments d ON d.id = e.department_id
+        ORDER BY e.exam_date DESC LIMIT 5
+      `)
+    ])
+
+    res.json({
+      stats: {
+        total_students: parseInt(students.rows[0].count),
+        total_teachers: parseInt(teachers.rows[0].count),
+        attendance: parseFloat(attendance.rows[0].percentage) || 0,
+        fees_collected: parseFloat(fees.rows[0].total)
+      },
+      departments: depts.rows,
+      recentExams: recentExams.rows
+    })
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
 module.exports = router

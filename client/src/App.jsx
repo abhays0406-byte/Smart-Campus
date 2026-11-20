@@ -12,6 +12,8 @@ import Notices from './pages/Notices'
 import Reports from './pages/Reports'
 import Settings from './pages/Settings'
 import Courses from './pages/Courses'
+import ParentPortal from './pages/ParentPortal'
+import DirectorDashboard from './pages/DirectorDashboard'
 import StudentPortal from './pages/StudentPortal'
 import TeacherPortal from './pages/TeacherPortal'
 import HODPortal from './pages/HODPortal'
@@ -49,6 +51,8 @@ export default function App() {
         <Route path="/student-portal" element={<RoleRoute roles={['student']}><StudentPortal /></RoleRoute>} />
         <Route path="/teacher-portal" element={<RoleRoute roles={['teacher']}><TeacherPortal /></RoleRoute>} />
         <Route path="/hod-portal" element={<RoleRoute roles={['hod']}><HODPortal /></RoleRoute>} />
+        <Route path="/parent-portal" element={<RoleRoute roles={['parent']}><ParentPortal /></RoleRoute>} />
+        <Route path="/director" element={<RoleRoute roles={['director','dean']}><DirectorDashboard /></RoleRoute>} />
         <Route path="*" element={<Navigate to="/dashboard" />} />
       </Routes>
     </BrowserRouter>

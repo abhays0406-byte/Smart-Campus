@@ -1,11 +1,9 @@
 import { useState, useEffect } from 'react'
-import Sidebar from '../layouts/Sidebar'
-import Navbar from '../layouts/Navbar'
+import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
 import { UserPlus, Trash2, X, Search } from 'lucide-react'
 
 export default function Students() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
   const user = JSON.parse(localStorage.getItem('user') || '{}')
   const [students, setStudents] = useState([])
   const [departments, setDepartments] = useState([])
@@ -58,12 +56,7 @@ export default function Students() {
   )
 
   return (
-    <div className="flex h-screen bg-[#F5F7FA] overflow-hidden">
-      <Sidebar open={sidebarOpen} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Navbar onToggle={() => setSidebarOpen(!sidebarOpen)} user={user} />
-        <main className="flex-1 overflow-y-auto p-6">
-
+    <MainLayout>
           <div className="flex items-center justify-between mb-6">
             <div>
               <h1 className="text-2xl font-bold text-[#142B4A]">Students</h1>
@@ -133,10 +126,8 @@ export default function Students() {
               <p className="text-center text-gray-400 py-10">No students found</p>
             )}
           </div>
-        </main>
-      </div>
 
-      {/* Modal */}
+      {/* Modal */
       {showModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-xl p-8 w-full max-w-lg max-h-[90vh] overflow-y-auto">
@@ -223,6 +214,6 @@ export default function Students() {
           </div>
         </div>
       )}
-    </div>
+    </MainLayout>
   )
 }
