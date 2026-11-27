@@ -5,4 +5,5 @@ dist/
 .DS_Store
 LOGIN_CREDENTIALS.md
 *.csv
+*.csv
 code_run.txt
