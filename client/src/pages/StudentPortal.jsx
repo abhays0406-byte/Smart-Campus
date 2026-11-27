@@ -264,9 +264,11 @@ export default function StudentPortal() {
                         <div className="divide-y divide-gray-100">
                           {entries.map(e => (
                             <div key={e.id} className="px-5 py-3 flex items-center gap-4">
-                              <span className="text-[#14B8A6] font-medium text-sm w-32">{e.start_time?.slice(0,5)} – {e.end_time?.slice(0,5)}</span>
+                              <span className="text-[#14B8A6] font-medium text-sm w-32 flex-shrink-0">{e.start_time?.slice(0,5)} – {e.end_time?.slice(0,5)}</span>
                               <span className="font-medium text-[#142B4A]">{e.subject}</span>
-                              {e.room && <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">{e.room}</span>}
+                              {e.section === 'A-B1' && <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded text-xs font-medium">B1</span>}
+                              {e.section === 'A-B2' && <span className="bg-purple-100 text-purple-700 px-2 py-0.5 rounded text-xs font-medium">B2</span>}
+                              {e.room && <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs ml-auto">{e.room}</span>}
                             </div>
                           ))}
                         </div>

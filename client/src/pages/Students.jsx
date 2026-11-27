@@ -127,7 +127,7 @@ export default function Students() {
             )}
           </div>
 
-      {/* Modal */
+      {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-xl p-8 w-full max-w-lg max-h-[90vh] overflow-y-auto">
@@ -200,9 +200,10 @@ export default function Students() {
                     className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]" placeholder="Parent Name" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Guardian Phone</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Guardian Phone <span className="text-[#14B8A6] text-xs font-normal">(Parent login ID + Password)</span></label>
                   <input value={form.guardian_phone} onChange={e => setForm({ ...form, guardian_phone: e.target.value })}
                     className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]" placeholder="9876543210" />
+                  {form.guardian_phone && <p className="text-xs text-gray-400 mt-1">Login: {form.guardian_phone} / Pass: {form.guardian_phone}</p>}
                 </div>
               </div>
               {error && <p className="text-red-500 text-sm">{error}</p>}

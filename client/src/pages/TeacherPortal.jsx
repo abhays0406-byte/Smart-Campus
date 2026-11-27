@@ -17,11 +17,16 @@ export default function TeacherPortal() {
   const [attFilter, setAttFilter] = useState({ department_id: '', semester: 1, section: 'A', subject: '', date: new Date().toISOString().split('T')[0] })
   const [departments, setDepartments] = useState([])
   const [saved, setSaved] = useState(false)
+  const [teacherSubjects, setTeacherSubjects] = useState([])
 
   useEffect(() => {
     API.get('/portal/teacher').then(r => {
       setData(r.data)
       setAttFilter(f => ({ ...f, department_id: r.data.profile.department_id }))
+      // Teacher ke unique subjects timetable se nikalo
+      const subjects = [...new Set(r.data.timetable.map(t => t.subject))]
+      setTeacherSubjects(subjects)
+      if (subjects.length > 0) setAttFilter(f => ({ ...f, subject: subjects[0] }))
     }).catch(() => {})
     API.get('/students/departments').then(r => setDepartments(r.data))
   }, [])
@@ -151,8 +156,11 @@ export default function TeacherPortal() {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-500 mb-1">Subject</label>
-                    <input value={attFilter.subject} onChange={e => setAttFilter({ ...attFilter, subject: e.target.value })}
-                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]" placeholder="DBMS" />
+                    <select value={attFilter.subject} onChange={e => setAttFilter({ ...attFilter, subject: e.target.value })}
+                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]">
+                      <option value="">-- Select Subject --</option>
+                      {teacherSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>

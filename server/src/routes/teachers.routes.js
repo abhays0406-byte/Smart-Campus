@@ -52,11 +52,22 @@ router.post('/', protect, async (req, res) => {
 
 // DELETE teacher
 router.delete('/:id', protect, async (req, res) => {
+  const client = await pool.connect()
   try {
-    await pool.query('DELETE FROM users WHERE id = $1', [req.params.id])
+    await client.query('BEGIN')
+    // timetable mein teacher_id null karo
+    await client.query('UPDATE timetable SET teacher_id = NULL WHERE teacher_id = $1', [req.params.id])
+    // attendance mein marked_by null karo
+    await client.query('UPDATE attendance SET marked_by = NULL WHERE marked_by = $1', [req.params.id])
+    // user delete karo (teacher_profiles cascade se delete hoga)
+    await client.query('DELETE FROM users WHERE id = $1', [req.params.id])
+    await client.query('COMMIT')
     res.json({ message: 'Teacher deleted' })
-  } catch {
-    res.status(500).json({ message: 'Server error' })
+  } catch (err) {
+    await client.query('ROLLBACK')
+    res.status(500).json({ message: 'Server error: ' + err.message })
+  } finally {
+    client.release()
   }
 })
 

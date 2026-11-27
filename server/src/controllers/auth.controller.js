@@ -17,8 +17,33 @@ const login = async (req, res) => {
     return res.status(400).json({ message: 'Email and password required' });
 
   try {
-    const result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
-    const user = result.rows[0];
+    // email field mein phone number ya employee ID bhi ho sakta hai
+    // parent ka email = phone@parent.local, teacher login = employee_id
+    let loginInput = email.trim()
+    let normalizedInput = loginInput
+
+    // Agar @ nahi hai toh check karo - phone (parent) ya employee ID (teacher)
+    if (!loginInput.includes('@')) {
+      // Pehle employee ID se teacher dhundho
+      const teacherRes = await pool.query(
+        `SELECT u.* FROM users u JOIN teacher_profiles tp ON tp.user_id = u.id WHERE tp.employee_id = $1`,
+        [loginInput]
+      )
+      if (teacherRes.rows.length > 0) {
+        const user = teacherRes.rows[0]
+        const isMatch = await bcrypt.compare(password, user.password_hash)
+        if (!isMatch) return res.status(401).json({ message: 'Invalid credentials' })
+        return res.json({
+          token: generateToken(user),
+          user: { id: user.id, name: user.name, email: user.email, role: user.role },
+        })
+      }
+      // Warna parent phone format
+      normalizedInput = `${loginInput}@parent.local`
+    }
+
+    const result = await pool.query('SELECT * FROM users WHERE email = $1', [normalizedInput])
+    const user = result.rows[0]
 
     if (!user) return res.status(401).json({ message: 'Invalid credentials' });
 

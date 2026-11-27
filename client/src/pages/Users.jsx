@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
-import Sidebar from '../layouts/Sidebar'
-import Navbar from '../layouts/Navbar'
+import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
 import { UserPlus, Trash2, ToggleLeft, ToggleRight, X } from 'lucide-react'
 
@@ -19,7 +18,6 @@ const roleBadge = {
 }
 
 export default function Users() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
   const user = JSON.parse(localStorage.getItem('user') || '{}')
   const [users, setUsers] = useState([])
   const [showModal, setShowModal] = useState(false)
@@ -62,11 +60,7 @@ export default function Users() {
   }
 
   return (
-    <div className="flex h-screen bg-[#F5F7FA] overflow-hidden">
-      <Sidebar open={sidebarOpen} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Navbar onToggle={() => setSidebarOpen(!sidebarOpen)} user={user} />
-        <main className="flex-1 overflow-y-auto p-6">
+    <MainLayout>
 
           {/* Header */}
           <div className="flex items-center justify-between mb-6">
@@ -129,9 +123,6 @@ export default function Users() {
               <p className="text-center text-gray-400 py-10">No users found</p>
             )}
           </div>
-        </main>
-      </div>
-
       {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
@@ -199,6 +190,6 @@ export default function Users() {
           </div>
         </div>
       )}
-    </div>
+    </MainLayout>
   )
 }

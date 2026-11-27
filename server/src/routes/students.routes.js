@@ -35,7 +35,7 @@ router.get('/departments', protect, async (req, res) => {
 
 // POST create student
 router.post('/', protect, async (req, res) => {
-  const { name, email, password, roll_number, department_id, semester, section, admission_year, phone, guardian_name, guardian_phone, address } = req.body
+  const { name, email, password, roll_number, department_id, semester, section, admission_year, phone, guardian_name, guardian_phone, guardian_email, address } = req.body
   if (!name || !email || !password || !roll_number || !department_id || !admission_year)
     return res.status(400).json({ message: 'Required fields missing' })
   const client = await pool.connect()
@@ -46,12 +46,34 @@ router.post('/', protect, async (req, res) => {
       'INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id',
       [name, email, hash, 'student']
     )
+    const studentId = userRes.rows[0].id
     await client.query(
-      'INSERT INTO student_profiles (user_id, roll_number, department_id, semester, section, admission_year, phone, guardian_name, guardian_phone, address) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-      [userRes.rows[0].id, roll_number, department_id, semester || 1, section, admission_year, phone, guardian_name, guardian_phone, address]
+      'INSERT INTO student_profiles (user_id, roll_number, department_id, semester, section, admission_year, phone, guardian_name, guardian_phone, guardian_email, address) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [studentId, roll_number, department_id, semester || 1, section, admission_year, phone, guardian_name, guardian_phone, guardian_email || null, address]
     )
+    // Auto-create parent account if guardian_phone provided
+    if (guardian_phone) {
+      const parentEmail = `${guardian_phone}@parent.local`
+      const existing = await client.query('SELECT id FROM users WHERE email = $1', [parentEmail])
+      let parentId
+      if (existing.rows.length > 0) {
+        parentId = existing.rows[0].id
+      } else {
+        const parentPass = await bcrypt.hash(guardian_phone, 10)
+        const parentName = guardian_name || 'Parent of ' + name
+        const parentRes = await client.query(
+          'INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id',
+          [parentName, parentEmail, parentPass, 'parent']
+        )
+        parentId = parentRes.rows[0].id
+      }
+      await client.query(
+        'INSERT INTO guardian_student (guardian_id, student_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [parentId, studentId]
+      )
+    }
     await client.query('COMMIT')
-    res.status(201).json({ message: 'Student created' })
+    res.status(201).json({ message: 'Student created', parent_created: !!guardian_email })
   } catch (err) {
     await client.query('ROLLBACK')
     if (err.code === '23505') return res.status(400).json({ message: 'Email or Roll Number already exists' })

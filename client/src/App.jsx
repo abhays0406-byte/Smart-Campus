@@ -13,6 +13,7 @@ import Reports from './pages/Reports'
 import Settings from './pages/Settings'
 import Courses from './pages/Courses'
 import ParentPortal from './pages/ParentPortal'
+import DeanDashboard from './pages/DeanDashboard'
 import DirectorDashboard from './pages/DirectorDashboard'
 import StudentPortal from './pages/StudentPortal'
 import TeacherPortal from './pages/TeacherPortal'
@@ -37,7 +38,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
-        <Route path="/users" element={<RoleRoute roles={['super_admin']}><Users /></RoleRoute>} />
+        <Route path="/users" element={<RoleRoute roles={['super_admin','college_admin']}><Users /></RoleRoute>} />
         <Route path="/students" element={<PrivateRoute><Students /></PrivateRoute>} />
         <Route path="/teachers" element={<PrivateRoute><Teachers /></PrivateRoute>} />
         <Route path="/attendance" element={<PrivateRoute><Attendance /></PrivateRoute>} />
@@ -52,8 +53,10 @@ export default function App() {
         <Route path="/teacher-portal" element={<RoleRoute roles={['teacher']}><TeacherPortal /></RoleRoute>} />
         <Route path="/hod-portal" element={<RoleRoute roles={['hod']}><HODPortal /></RoleRoute>} />
         <Route path="/parent-portal" element={<RoleRoute roles={['parent']}><ParentPortal /></RoleRoute>} />
-        <Route path="/director" element={<RoleRoute roles={['director','dean']}><DirectorDashboard /></RoleRoute>} />
-        <Route path="*" element={<Navigate to="/dashboard" />} />
+        <Route path="/director" element={<RoleRoute roles={['director']}><DirectorDashboard /></RoleRoute>} />
+        <Route path="/dean" element={<RoleRoute roles={['dean']}><DeanDashboard /></RoleRoute>} />
+        <Route path="/" element={<Navigate to="/login" />} />
+        <Route path="*" element={<Navigate to="/login" />} />
       </Routes>
     </BrowserRouter>
   )

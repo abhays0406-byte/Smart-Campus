@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
-import Navbar from '../layouts/Navbar'
 import API from '../services/api'
-import { Users, ClipboardList, FileText, IndianRupee, Bell, LogOut } from 'lucide-react'
+import { Users, ClipboardList, FileText, IndianRupee, Bell, LogOut, Menu, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 
@@ -96,7 +95,21 @@ export default function ParentPortal() {
       </aside>
 
       <div className="flex flex-col flex-1 overflow-hidden">
-        <Navbar onToggle={() => setSidebarOpen(!sidebarOpen)} user={user} />
+        {/* Simple Header */}
+        <header className="h-16 bg-white border-b border-gray-200 px-6 flex items-center justify-between flex-shrink-0">
+          <button onClick={() => setSidebarOpen(!sidebarOpen)} className="text-gray-500 hover:text-[#142B4A] lg:hidden">
+            <Menu size={22} />
+          </button>
+          <div className="flex items-center gap-2 ml-auto">
+            <div className="w-9 h-9 rounded-full bg-[#142B4A] flex items-center justify-center text-white text-sm font-semibold">
+              {user?.name?.[0] || 'P'}
+            </div>
+            <div className="hidden sm:block">
+              <p className="text-sm font-medium text-[#142B4A] leading-tight">{user?.name}</p>
+              <p className="text-xs text-gray-400 leading-tight">Parent</p>
+            </div>
+          </div>
+        </header>
         <main className="flex-1 overflow-y-auto p-4 md:p-6">
 
           {tab === 'dashboard' && (

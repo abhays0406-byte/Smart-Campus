@@ -1,0 +1,9 @@
+Backend:
+cd "h:\VS Code\Projects\Smart Campus\server"
+npm run dev
+
+
+
+Frontend:
+cd "h:\VS Code\Projects\Smart Campus\client"
+npm run dev

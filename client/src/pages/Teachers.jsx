@@ -1,13 +1,11 @@
 import { useState, useEffect } from 'react'
-import Sidebar from '../layouts/Sidebar'
-import Navbar from '../layouts/Navbar'
+import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
 import { UserPlus, Trash2, X, Search } from 'lucide-react'
 
 const DESIGNATIONS = ['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor']
 
 export default function Teachers() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
   const user = JSON.parse(localStorage.getItem('user') || '{}')
   const [teachers, setTeachers] = useState([])
   const [departments, setDepartments] = useState([])
@@ -48,8 +46,12 @@ export default function Teachers() {
 
   const deleteTeacher = async (id) => {
     if (!confirm('Delete this teacher?')) return
-    await API.delete(`/teachers/${id}`)
-    fetchData()
+    try {
+      await API.delete(`/teachers/${id}`)
+      fetchData()
+    } catch (err) {
+      alert(err.response?.data?.message || 'Delete failed')
+    }
   }
 
   const filtered = teachers.filter(t =>
@@ -59,11 +61,7 @@ export default function Teachers() {
   )
 
   return (
-    <div className="flex h-screen bg-[#F5F7FA] overflow-hidden">
-      <Sidebar open={sidebarOpen} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Navbar onToggle={() => setSidebarOpen(!sidebarOpen)} user={user} />
-        <main className="flex-1 overflow-y-auto p-6">
+    <MainLayout>
 
           <div className="flex items-center justify-between mb-6">
             <div>
@@ -136,9 +134,6 @@ export default function Teachers() {
               <p className="text-center text-gray-400 py-10">No teachers found</p>
             )}
           </div>
-        </main>
-      </div>
-
       {showModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-xl p-8 w-full max-w-lg max-h-[90vh] overflow-y-auto">
@@ -206,6 +201,6 @@ export default function Teachers() {
           </div>
         </div>
       )}
-    </div>
+    </MainLayout>
   )
 }

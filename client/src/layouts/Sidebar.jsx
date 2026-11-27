@@ -38,8 +38,9 @@ export default function Sidebar({ open, onClose }) {
       <aside className={`
         fixed lg:static inset-y-0 left-0 z-50 lg:z-auto
         ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
-        ${open ? 'lg:w-64' : 'lg:w-0 lg:overflow-hidden'}
-        w-64 transition-all duration-300 bg-[#142B4A] flex flex-col h-full
+        w-64 transition-all duration-300 bg-[#142B4A] flex flex-col
+        ${open ? 'lg:flex' : 'lg:hidden'}
+        h-full
       `}>
         {/* Logo */}
         <div className="px-6 py-5 border-b border-white/10 flex items-center justify-between">
@@ -58,7 +59,7 @@ export default function Sidebar({ open, onClose }) {
             <NavLink
               key={to}
               to={to}
-              onClick={onClose}
+              onClick={() => { if (window.innerWidth < 1024) onClose() }}
               className={({ isActive }) =>
                 `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors ${
                   isActive
