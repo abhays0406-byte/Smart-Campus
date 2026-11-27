@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
+import API from '../services/api'
 
 export default function Login() {
   const [form, setForm] = useState({ email: '', password: '' })
@@ -13,7 +13,7 @@ export default function Login() {
     setError('')
     setLoading(true)
     try {
-      const res = await axios.post('http://localhost:5000/api/auth/login', form)
+      const res = await API.post('/auth/login', form)
       localStorage.setItem('token', res.data.token)
       localStorage.setItem('user', JSON.stringify(res.data.user))
       const role = res.data.user.role

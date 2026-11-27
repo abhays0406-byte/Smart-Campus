@@ -31,17 +31,20 @@ A full-stack college management system built with the PERN stack (PostgreSQL, Ex
 
 ```
 Smart Campus/
-├── client/          # React + Vite frontend
+├── frontend/        # React + Vite frontend
 │   └── src/
 │       ├── pages/   # All portal pages
 │       ├── layouts/ # MainLayout, Sidebar, Navbar
 │       └── services/# Axios API instance
-└── server/          # Express backend
-    └── src/
-        ├── routes/  # All API routes
-        ├── controllers/
-        ├── middleware/
-        └── config/  # DB connection
+├── backend/         # Express backend
+│   └── src/
+│       ├── routes/  # All API routes
+│       ├── controllers/
+│       ├── middleware/
+│       └── config/  # DB connection
+└── database/        # SQL setup & seed files
+    ├── neon_setup.sql
+    └── insert_*.sql
 ```
 
 ---
@@ -60,7 +63,7 @@ cd Smart-Campus
 
 ### 2. Backend setup
 ```bash
-cd server
+cd backend
 npm install
 cp .env.example .env
 # Fill in your .env values
@@ -69,7 +72,7 @@ npm run dev
 
 ### 3. Frontend setup
 ```bash
-cd client
+cd frontend
 npm install
 cp .env.example .env
 # Fill in your .env values
