@@ -23,7 +23,10 @@ app.use(cors({
 app.use(express.json());
 
 // DB connection
-require('./config/db');
+require('./config/db')
+
+// Init new tables
+require('./initTables')();
 
 // Routes
 app.use('/api/auth', require('./routes/auth.routes'));

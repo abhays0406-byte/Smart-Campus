@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
 import { UserPlus, Trash2, X, Search } from 'lucide-react'
 
@@ -61,7 +60,7 @@ export default function Teachers() {
   )
 
   return (
-    <MainLayout>
+    <main className="p-6">
 
           <div className="flex items-center justify-between mb-6">
             <div>
@@ -201,6 +200,6 @@ export default function Teachers() {
           </div>
         </div>
       )}
-    </MainLayout>
+    </main>
   )
 }

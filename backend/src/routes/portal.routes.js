@@ -380,4 +380,133 @@ router.get('/director', protect, async (req, res) => {
   }
 })
 
+// ── Extra Attendance Request ──────────────────────────────────────────
+// Student submits request (max 15% of total classes)
+router.post('/student/attendance-request', protect, async (req, res) => {
+  const { from_date, to_date, no_of_classes, no_of_days, reason, proof_url } = req.body
+  if (!from_date || !to_date || !no_of_classes || !reason)
+    return res.status(400).json({ message: 'from_date, to_date, no_of_classes and reason are required' })
+  try {
+    // 15% cap: based on total classes across all subjects
+    const totalRes = await pool.query(
+      `SELECT COUNT(*) as total FROM attendance WHERE student_id = $1`, [req.user.id]
+    )
+    const approvedRes = await pool.query(
+      `SELECT COALESCE(SUM(no_of_classes),0) as approved FROM attendance_requests
+       WHERE student_id = $1 AND status = 'approved'`, [req.user.id]
+    )
+    const total = parseInt(totalRes.rows[0].total) || 0
+    const alreadyApproved = parseInt(approvedRes.rows[0].approved) || 0
+    const cap = Math.floor(total * 0.15)
+    if (cap > 0 && (alreadyApproved + parseInt(no_of_classes)) > cap)
+      return res.status(400).json({ message: `Limit exceeded: max ${cap} extra classes allowed (15% of ${total} total classes). Already approved: ${alreadyApproved}` })
+
+    await pool.query(
+      `INSERT INTO attendance_requests (student_id, from_date, to_date, no_of_classes, no_of_days, reason, proof_url)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [req.user.id, from_date, to_date, no_of_classes, no_of_days || null, reason, proof_url || null]
+    )
+    res.json({ message: 'Request submitted successfully' })
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// Get student's own requests
+router.get('/student/attendance-requests', protect, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT ar.*, u.name as reviewed_by_name
+       FROM attendance_requests ar
+       LEFT JOIN users u ON u.id = ar.reviewed_by
+       WHERE ar.student_id = $1 ORDER BY ar.created_at DESC`,
+      [req.user.id]
+    )
+    res.json(result.rows)
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// HOD/Teacher approves or rejects — on approve, insert present in attendance
+router.patch('/attendance-request/:id', protect, async (req, res) => {
+  const { status } = req.body // 'approved' or 'rejected'
+  if (!['approved', 'rejected'].includes(status))
+    return res.status(400).json({ message: 'Invalid status' })
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const reqRes = await client.query(
+      `UPDATE attendance_requests SET status=$1, reviewed_by=$2, reviewed_at=NOW()
+       WHERE id=$3 RETURNING *`,
+      [status, req.user.id, req.params.id]
+    )
+    if (!reqRes.rows.length) return res.status(404).json({ message: 'Request not found' })
+    const r = reqRes.rows[0]
+
+    if (status === 'approved') {
+      // Get student profile for dept/semester/section
+      const sp = await client.query(
+        `SELECT sp.department_id, sp.semester, sp.section FROM student_profiles sp WHERE sp.user_id=$1`,
+        [r.student_id]
+      )
+      if (sp.rows.length) {
+        const { department_id, semester, section } = sp.rows[0]
+        await client.query(
+          `INSERT INTO attendance (student_id, department_id, semester, section, subject, date, status, marked_by)
+           VALUES ($1,$2,$3,$4,$5,$6,'present',$7)
+           ON CONFLICT (student_id, subject, date) DO UPDATE SET status='present'`,
+          [r.student_id, department_id, semester, section, r.subject, r.date, req.user.id]
+        )
+      }
+    }
+    await client.query('COMMIT')
+    res.json({ message: `Request ${status}` })
+  } catch (err) {
+    await client.query('ROLLBACK')
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  } finally {
+    client.release()
+  }
+})
+
+// ── Subject Feedback ───────────────────────────────────────────────────
+router.post('/student/feedback', protect, async (req, res) => {
+  const { subject, teaching_quality, content_clarity, punctuality, overall, comments } = req.body
+  if (!subject || !teaching_quality || !overall)
+    return res.status(400).json({ message: 'subject and ratings are required' })
+  try {
+    const sp = await pool.query(
+      `SELECT department_id, semester FROM student_profiles WHERE user_id=$1`, [req.user.id]
+    )
+    if (!sp.rows.length) return res.status(404).json({ message: 'Profile not found' })
+    const { department_id, semester } = sp.rows[0]
+    await pool.query(
+      `INSERT INTO feedback (student_id, subject, department_id, semester, teaching_quality, content_clarity, punctuality, overall, comments)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       ON CONFLICT (student_id, subject) DO UPDATE SET
+         teaching_quality=$5, content_clarity=$6, punctuality=$7, overall=$8, comments=$9, created_at=NOW()`,
+      [req.user.id, subject, department_id, semester, teaching_quality, content_clarity, punctuality, overall, comments || null]
+    )
+    res.json({ message: 'Feedback submitted successfully' })
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// Get student's own feedback
+router.get('/student/feedback', protect, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT * FROM feedback WHERE student_id=$1 ORDER BY created_at DESC`, [req.user.id]
+    )
+    res.json(result.rows)
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
 module.exports = router

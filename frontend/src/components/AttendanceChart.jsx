@@ -12,14 +12,15 @@ const data = [
 export default function AttendanceChart() {
   return (
     <div className="bg-white rounded-xl shadow-sm p-5">
-      <h2 className="text-base font-semibold text-[#142B4A] mb-4">Monthly Attendance</h2>
+      <h2 className="text-base font-semibold text-[#7B1113] mb-4">Monthly Attendance</h2>
       <ResponsiveContainer width="100%" height={220}>
         <LineChart data={data}>
           <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
           <XAxis dataKey="month" tick={{ fontSize: 12 }} />
           <YAxis tick={{ fontSize: 12 }} domain={[60, 100]} unit="%" />
-          <Tooltip formatter={(v) => `${v}%`} />
-          <Line type="monotone" dataKey="attendance" stroke="#14B8A6" strokeWidth={2.5} dot={{ r: 4 }} />
+          <Tooltip formatter={(v) => `${v}%`} contentStyle={{ borderColor: '#7B1113', borderRadius: 8 }} />
+          <Line type="monotone" dataKey="attendance" stroke="#7B1113" strokeWidth={2.5}
+            dot={{ fill: '#7B1113', r: 4 }} activeDot={{ fill: '#B5541A', r: 6 }} />
         </LineChart>
       </ResponsiveContainer>
     </div>

@@ -12,3 +12,4 @@ backend/dist/
 .DS_Store
 *.csv
 LOGIN_CREDENTIALS.md
+run.txt

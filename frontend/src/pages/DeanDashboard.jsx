@@ -1,33 +1,27 @@
 import { useState, useEffect } from 'react'
+import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { BarChart2, Users, GraduationCap, FileText, Bell, LogOut, AlertTriangle, Menu, BookOpen, UserCheck } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { BarChart2, Users, FileText, Bell, AlertTriangle, BookOpen, UserCheck } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 
+const tabs = [
+  { key: 'dashboard', label: 'Dashboard', icon: BarChart2 },
+  { key: 'departments', label: 'Departments', icon: BookOpen },
+  { key: 'teachers', label: 'Teachers', icon: UserCheck },
+  { key: 'attendance', label: 'Attendance', icon: Users },
+  { key: 'exams', label: 'Examinations', icon: FileText },
+  { key: 'notices', label: 'Notices', icon: Bell },
+]
+
 export default function DeanDashboard() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}')
-  const navigate = useNavigate()
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('dashboard')
-  const [sidebarOpen, setSidebarOpen] = useState(true)
 
   useEffect(() => {
-    API.get('/portal/dean').then(r => setData(r.data)).catch((err) => {
-      console.error('Dean portal error:', err)
-      setData({ stats: { total_students: 0, total_teachers: 0, total_departments: 0, attendance: 0 }, departments: [], lowAttDepts: [], exams: [], notices: [] })
+    API.get('/portal/dean').then(r => setData(r.data)).catch(() => {
+      setData({ stats: { total_students: 0, total_teachers: 0, total_departments: 0, attendance: 0 }, departments: [], teachers: [], lowAttDepts: [], exams: [], notices: [] })
     })
   }, [])
-
-  const logout = () => { localStorage.clear(); navigate('/login') }
-
-  const tabs = [
-    { key: 'dashboard', label: 'Dashboard', icon: BarChart2 },
-    { key: 'departments', label: 'Departments', icon: BookOpen },
-    { key: 'teachers', label: 'Teachers', icon: UserCheck },
-    { key: 'attendance', label: 'Attendance', icon: Users },
-    { key: 'exams', label: 'Examinations', icon: FileText },
-    { key: 'notices', label: 'Notices', icon: Bell },
-  ]
 
   if (!data) return <div className="flex h-screen items-center justify-center bg-[#F5F7FA]"><div className="text-[#142B4A] font-medium">Loading...</div></div>
 
@@ -38,50 +32,16 @@ export default function DeanDashboard() {
   }))
 
   return (
-    <div className="flex h-screen bg-[#F5F7FA] overflow-hidden">
-      {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />}
-      <aside className={`${sidebarOpen ? 'w-64' : 'w-0 overflow-hidden'} transition-all duration-300 bg-[#142B4A] flex flex-col flex-shrink-0 fixed lg:static h-full z-50 lg:z-auto`}>
-        <div className="px-6 py-5 border-b border-white/10">
-          <h1 className="text-white font-bold text-lg">SMART CAMPUS</h1>
-          <p className="text-white/40 text-xs mt-0.5">Dean Portal</p>
-        </div>
-        <div className="px-4 py-4 border-b border-white/10">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-[#14B8A6] flex items-center justify-center text-white font-bold">{user.name?.[0]}</div>
-            <div>
-              <p className="text-white text-sm font-medium">{user.name}</p>
-              <p className="text-white/40 text-xs">Dean of Academics</p>
-            </div>
-          </div>
-        </div>
-        <nav className="flex-1 px-3 py-4 space-y-1">
+    <MainLayout>
+      <main className="p-6">
+        <div className="flex gap-1 mb-6 bg-white rounded-xl shadow-sm p-1.5 overflow-x-auto">
           {tabs.map(({ key, label, icon: Icon }) => (
-            <button key={key} onClick={() => { setTab(key); if (window.innerWidth < 1024) setSidebarOpen(false) }}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm w-full transition-colors ${tab === key ? 'bg-[#14B8A6] text-white font-medium' : 'text-white/60 hover:bg-white/10 hover:text-white'}`}>
-              <Icon size={18} />{label}
+            <button key={key} onClick={() => setTab(key)}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors flex-shrink-0 ${tab === key ? 'bg-[#142B4A] text-white' : 'text-gray-500 hover:bg-gray-100'}`}>
+              <Icon size={14} />{label}
             </button>
           ))}
-        </nav>
-        <div className="px-3 py-4 border-t border-white/10">
-          <button onClick={logout} className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-white/60 hover:bg-white/10 hover:text-white w-full">
-            <LogOut size={18} />Logout
-          </button>
         </div>
-      </aside>
-
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <header className="h-16 bg-white border-b border-gray-200 px-6 flex items-center justify-between flex-shrink-0">
-          <button onClick={() => setSidebarOpen(!sidebarOpen)} className="text-gray-500 hover:text-[#142B4A]"><Menu size={22} /></button>
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-full bg-[#142B4A] flex items-center justify-center text-white text-sm font-semibold">{user?.name?.[0]}</div>
-            <div className="hidden sm:block">
-              <p className="text-sm font-medium text-[#142B4A] leading-tight">{user?.name}</p>
-              <p className="text-xs text-gray-400 leading-tight">Dean</p>
-            </div>
-          </div>
-        </header>
-
-        <main className="flex-1 overflow-y-auto p-4 md:p-6">
 
           {/* DASHBOARD */}
           {tab === 'dashboard' && (
@@ -353,8 +313,7 @@ export default function DeanDashboard() {
             </>
           )}
 
-        </main>
-      </div>
-    </div>
+      </main>
+    </MainLayout>
   )
 }

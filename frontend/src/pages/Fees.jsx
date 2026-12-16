@@ -1,12 +1,8 @@
 import { useState, useEffect } from 'react'
-import Sidebar from '../layouts/Sidebar'
-import Navbar from '../layouts/Navbar'
 import API from '../services/api'
 import { Plus, X, IndianRupee } from 'lucide-react'
 
 export default function Fees() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  const user = JSON.parse(localStorage.getItem('user') || '{}')
   const [tab, setTab] = useState('structures')
   const [departments, setDepartments] = useState([])
   const [structures, setStructures] = useState([])
@@ -79,11 +75,7 @@ export default function Fees() {
   }
 
   return (
-    <div className="flex h-screen bg-[#F5F7FA] overflow-hidden">
-      <Sidebar open={sidebarOpen} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Navbar onToggle={() => setSidebarOpen(!sidebarOpen)} user={user} />
-        <main className="flex-1 overflow-y-auto p-6">
+    <main className="p-6">
 
           <div className="mb-6">
             <h1 className="text-2xl font-bold text-[#142B4A]">Fees</h1>
@@ -219,8 +211,6 @@ export default function Fees() {
               </div>
             </>
           )}
-        </main>
-      </div>
 
       {/* Add Fee Structure Modal */}
       {showStructureModal && (
@@ -309,6 +299,6 @@ export default function Fees() {
           </div>
         </div>
       )}
-    </div>
+    </main>
   )
 }

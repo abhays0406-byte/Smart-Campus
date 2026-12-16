@@ -1,12 +1,8 @@
 import { useState, useEffect } from 'react'
-import Sidebar from '../layouts/Sidebar'
-import Navbar from '../layouts/Navbar'
 import API from '../services/api'
 import { Download, FileText } from 'lucide-react'
 
 export default function Reports() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  const user = JSON.parse(localStorage.getItem('user') || '{}')
   const [departments, setDepartments] = useState([])
   const [filter, setFilter] = useState({ department_id: '', semester: 1, section: 'A', subject: '' })
   const [attendanceData, setAttendanceData] = useState([])
@@ -64,11 +60,7 @@ export default function Reports() {
   }
 
   return (
-    <div className="flex h-screen bg-[#F5F7FA] overflow-hidden">
-      <Sidebar open={sidebarOpen} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Navbar onToggle={() => setSidebarOpen(!sidebarOpen)} user={user} />
-        <main className="flex-1 overflow-y-auto p-6">
+    <main className="p-6">
           <div className="mb-6">
             <h1 className="text-2xl font-bold text-[#142B4A]">Reports</h1>
             <p className="text-gray-500 text-sm mt-0.5">Generate and export reports</p>
@@ -180,8 +172,6 @@ export default function Reports() {
               </div>
             </>
           )}
-        </main>
-      </div>
-    </div>
+    </main>
   )
 }

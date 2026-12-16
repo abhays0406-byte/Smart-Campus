@@ -1,12 +1,8 @@
 import { useState, useEffect } from 'react'
-import Sidebar from '../layouts/Sidebar'
-import Navbar from '../layouts/Navbar'
 import API from '../services/api'
 import { CheckCircle, XCircle, Clock, Save } from 'lucide-react'
 
 export default function Attendance() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  const user = JSON.parse(localStorage.getItem('user') || '{}')
   const [departments, setDepartments] = useState([])
   const [students, setStudents] = useState([])
   const [attendance, setAttendance] = useState({})
@@ -65,11 +61,7 @@ export default function Attendance() {
   const statusColor = { present: 'bg-green-100 text-green-700', absent: 'bg-red-100 text-red-600', leave: 'bg-yellow-100 text-yellow-700' }
 
   return (
-    <div className="flex h-screen bg-[#F5F7FA] overflow-hidden">
-      <Sidebar open={sidebarOpen} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Navbar onToggle={() => setSidebarOpen(!sidebarOpen)} user={user} />
-        <main className="flex-1 overflow-y-auto p-6">
+    <main className="p-6">
 
           <div className="mb-6">
             <h1 className="text-2xl font-bold text-[#142B4A]">Attendance</h1>
@@ -230,8 +222,6 @@ export default function Attendance() {
               {report.length === 0 && <p className="text-center text-gray-400 py-10">Select filters and click Load</p>}
             </div>
           )}
-        </main>
-      </div>
-    </div>
+    </main>
   )
 }

@@ -1,14 +1,10 @@
 import { useState, useEffect } from 'react'
-import Sidebar from '../layouts/Sidebar'
-import Navbar from '../layouts/Navbar'
 import API from '../services/api'
 import { Plus, Trash2, X } from 'lucide-react'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 export default function Timetable() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  const user = JSON.parse(localStorage.getItem('user') || '{}')
   const [departments, setDepartments] = useState([])
   const [teachers, setTeachers] = useState([])
   const [entries, setEntries] = useState([])
@@ -53,85 +49,77 @@ export default function Timetable() {
   }, {})
 
   return (
-    <div className="flex h-screen bg-[#F5F7FA] overflow-hidden">
-      <Sidebar open={sidebarOpen} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Navbar onToggle={() => setSidebarOpen(!sidebarOpen)} user={user} />
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h1 className="text-2xl font-bold text-[#142B4A]">Timetable</h1>
-              <p className="text-gray-500 text-sm mt-0.5">Manage class schedules</p>
-            </div>
-            <button onClick={() => setShowModal(true)}
-              className="flex items-center gap-2 bg-[#142B4A] hover:bg-[#1a3a63] text-white px-4 py-2.5 rounded-lg text-sm font-medium transition-colors">
-              <Plus size={16} /> Add Entry
+    <main className="p-6">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-[#142B4A]">Timetable</h1>
+          <p className="text-gray-500 text-sm mt-0.5">Manage class schedules</p>
+        </div>
+        <button onClick={() => setShowModal(true)}
+          className="flex items-center gap-2 bg-[#142B4A] hover:bg-[#1a3a63] text-white px-4 py-2.5 rounded-lg text-sm font-medium transition-colors">
+          <Plus size={16} /> Add Entry
+        </button>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm p-5 mb-5">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Department</label>
+            <select value={filter.department_id} onChange={e => setFilter({ ...filter, department_id: e.target.value })}
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]">
+              {departments.map(d => <option key={d.id} value={d.id}>{d.code}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Semester</label>
+            <select value={filter.semester} onChange={e => setFilter({ ...filter, semester: e.target.value })}
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]">
+              {[1,2,3,4,5,6,7,8].map(s => <option key={s} value={s}>Sem {s}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Section</label>
+            <select value={filter.section} onChange={e => setFilter({ ...filter, section: e.target.value })}
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]">
+              {['A','B','C','D'].map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          <div className="flex items-end">
+            <button onClick={fetchTimetable}
+              className="w-full bg-[#14B8A6] hover:bg-teal-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
+              Load
             </button>
           </div>
+        </div>
+      </div>
 
-          {/* Filters */}
-          <div className="bg-white rounded-xl shadow-sm p-5 mb-5">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">Department</label>
-                <select value={filter.department_id} onChange={e => setFilter({ ...filter, department_id: e.target.value })}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]">
-                  {departments.map(d => <option key={d.id} value={d.id}>{d.code}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">Semester</label>
-                <select value={filter.semester} onChange={e => setFilter({ ...filter, semester: e.target.value })}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]">
-                  {[1,2,3,4,5,6,7,8].map(s => <option key={s} value={s}>Sem {s}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">Section</label>
-                <select value={filter.section} onChange={e => setFilter({ ...filter, section: e.target.value })}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]">
-                  {['A','B','C','D'].map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </div>
-              <div className="flex items-end">
-                <button onClick={fetchTimetable}
-                  className="w-full bg-[#14B8A6] hover:bg-teal-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
-                  Load
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Timetable Grid */}
-          <div className="space-y-3">
-            {DAYS.map(day => (
-              <div key={day} className="bg-white rounded-xl shadow-sm overflow-hidden">
-                <div className="px-5 py-3 bg-[#142B4A] text-white text-sm font-medium">{day}</div>
-                {grouped[day].length === 0 ? (
-                  <p className="px-5 py-3 text-gray-400 text-sm">No classes</p>
-                ) : (
-                  <div className="divide-y divide-gray-100">
-                    {grouped[day].map(e => (
-                      <div key={e.id} className="px-5 py-3 flex items-center justify-between">
-                        <div className="flex items-center gap-4">
-                          <span className="text-[#14B8A6] font-medium text-sm w-32">
-                            {e.start_time?.slice(0,5)} – {e.end_time?.slice(0,5)}
-                          </span>
-                          <span className="font-medium text-[#142B4A]">{e.subject}</span>
-                          {e.teacher_name && <span className="text-gray-500 text-sm">{e.teacher_name}</span>}
-                          {e.room && <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">{e.room}</span>}
-                        </div>
-                        <button onClick={() => handleDelete(e.id)} className="text-gray-400 hover:text-red-500 transition-colors">
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    ))}
+      <div className="space-y-3">
+        {DAYS.map(day => (
+          <div key={day} className="bg-white rounded-xl shadow-sm overflow-hidden">
+            <div className="px-5 py-3 bg-[#142B4A] text-white text-sm font-medium">{day}</div>
+            {grouped[day].length === 0 ? (
+              <p className="px-5 py-3 text-gray-400 text-sm">No classes</p>
+            ) : (
+              <div className="divide-y divide-gray-100">
+                {grouped[day].map(e => (
+                  <div key={e.id} className="px-5 py-3 flex items-center justify-between">
+                    <div className="flex items-center gap-4">
+                      <span className="text-[#14B8A6] font-medium text-sm w-32">
+                        {e.start_time?.slice(0,5)} – {e.end_time?.slice(0,5)}
+                      </span>
+                      <span className="font-medium text-[#142B4A]">{e.subject}</span>
+                      {e.teacher_name && <span className="text-gray-500 text-sm">{e.teacher_name}</span>}
+                      {e.room && <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">{e.room}</span>}
+                    </div>
+                    <button onClick={() => handleDelete(e.id)} className="text-gray-400 hover:text-red-500 transition-colors">
+                      <Trash2 size={15} />
+                    </button>
                   </div>
-                )}
+                ))}
               </div>
-            ))}
+            )}
           </div>
-        </main>
+        ))}
       </div>
 
       {showModal && (
@@ -190,6 +178,6 @@ export default function Timetable() {
           </div>
         </div>
       )}
-    </div>
+    </main>
   )
 }

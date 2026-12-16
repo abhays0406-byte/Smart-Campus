@@ -1,14 +1,10 @@
 import { useState, useEffect } from 'react'
-import Sidebar from '../layouts/Sidebar'
-import Navbar from '../layouts/Navbar'
 import API from '../services/api'
 import { Plus, Trash2, X, Bell } from 'lucide-react'
 
 const ROLES = ['all', 'student', 'teacher', 'parent', 'hod', 'dean', 'director']
 
 export default function Notices() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  const user = JSON.parse(localStorage.getItem('user') || '{}')
   const [notices, setNotices] = useState([])
   const [departments, setDepartments] = useState([])
   const [showModal, setShowModal] = useState(false)
@@ -46,11 +42,7 @@ export default function Notices() {
   const roleBadge = { all: 'bg-gray-100 text-gray-600', student: 'bg-orange-100 text-orange-700', teacher: 'bg-green-100 text-green-700', parent: 'bg-pink-100 text-pink-700', hod: 'bg-cyan-100 text-cyan-700', dean: 'bg-teal-100 text-teal-700', director: 'bg-purple-100 text-purple-700' }
 
   return (
-    <div className="flex h-screen bg-[#F5F7FA] overflow-hidden">
-      <Sidebar open={sidebarOpen} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Navbar onToggle={() => setSidebarOpen(!sidebarOpen)} user={user} />
-        <main className="flex-1 overflow-y-auto p-6">
+    <main className="p-6">
           <div className="flex items-center justify-between mb-6">
             <div>
               <h1 className="text-2xl font-bold text-[#142B4A]">Notices</h1>
@@ -90,8 +82,6 @@ export default function Notices() {
               <div className="bg-white rounded-xl shadow-sm p-10 text-center text-gray-400">No notices published</div>
             )}
           </div>
-        </main>
-      </div>
 
       {showModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
@@ -137,6 +127,6 @@ export default function Notices() {
           </div>
         </div>
       )}
-    </div>
+    </main>
   )
 }

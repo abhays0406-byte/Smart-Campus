@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
 import { UserPlus, Trash2, ToggleLeft, ToggleRight, X } from 'lucide-react'
 
@@ -60,7 +59,7 @@ export default function Users() {
   }
 
   return (
-    <MainLayout>
+    <main className="p-6">
 
           {/* Header */}
           <div className="flex items-center justify-between mb-6">
@@ -190,6 +189,6 @@ export default function Users() {
           </div>
         </div>
       )}
-    </MainLayout>
+    </main>
   )
 }

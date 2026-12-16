@@ -1,14 +1,10 @@
 import { useState, useEffect } from 'react'
-import Sidebar from '../layouts/Sidebar'
-import Navbar from '../layouts/Navbar'
 import API from '../services/api'
 import { Plus, Trash2, X, ClipboardList } from 'lucide-react'
 
 const EXAM_TYPES = ['internal', 'external', 'practical', 'viva']
 
 export default function Examinations() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  const user = JSON.parse(localStorage.getItem('user') || '{}')
   const [departments, setDepartments] = useState([])
   const [exams, setExams] = useState([])
   const [showModal, setShowModal] = useState(false)
@@ -63,11 +59,7 @@ export default function Examinations() {
   const typeBadge = { internal: 'bg-blue-100 text-blue-700', external: 'bg-purple-100 text-purple-700', practical: 'bg-teal-100 text-teal-700', viva: 'bg-orange-100 text-orange-700' }
 
   return (
-    <div className="flex h-screen bg-[#F5F7FA] overflow-hidden">
-      <Sidebar open={sidebarOpen} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Navbar onToggle={() => setSidebarOpen(!sidebarOpen)} user={user} />
-        <main className="flex-1 overflow-y-auto p-6">
+    <main className="p-6">
           <div className="flex items-center justify-between mb-6">
             <div>
               <h1 className="text-2xl font-bold text-[#142B4A]">Examinations</h1>
@@ -121,8 +113,6 @@ export default function Examinations() {
             </table>
             {exams.length === 0 && <p className="text-center text-gray-400 py-10">No exams scheduled</p>}
           </div>
-        </main>
-      </div>
 
       {/* Schedule Exam Modal */}
       {showModal && (
@@ -239,6 +229,6 @@ export default function Examinations() {
           </div>
         </div>
       )}
-    </div>
+    </main>
   )
 }
