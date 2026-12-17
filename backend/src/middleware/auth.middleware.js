@@ -17,4 +17,16 @@ const protect = (req, res, next) => {
   }
 };
 
+// Role-based authorization — role ALWAYS comes from the verified JWT (req.user),
+// never from request bodies. Usage: router.post('/', protect, authorize('teacher','hod'), handler)
+const authorize = (...roles) => (req, res, next) => {
+  if (!req.user || !req.user.role)
+    return res.status(401).json({ message: 'Not authorized' });
+  if (!roles.includes(req.user.role))
+    return res.status(403).json({ message: 'Forbidden: insufficient permissions' });
+  next();
+};
+
 module.exports = protect;
+module.exports.protect = protect;
+module.exports.authorize = authorize;
