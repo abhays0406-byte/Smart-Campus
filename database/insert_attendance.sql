@@ -1,4 +1,6 @@
--- Attendance Insert Script for CS-A 5th Sem
+-- DEPRECATED: Attendance ab "Attendance CSA.csv" se seed hoti hai.
+-- Run: cd backend && DATABASE_URL="<neon-url>" node seed_attendance_csv.js
+-- (Theory [T] + Practical [P] columns, class_type ke saath)
 DO $$
 DECLARE
   s_id INTEGER;

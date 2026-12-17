@@ -85,8 +85,12 @@ export default function StudentPortal() {
     ? Math.round(data.attendance.reduce((a, b) => a + parseFloat(b.percentage || 0), 0) / data.attendance.length)
     : 0
 
+  const theoryAttendance = data.attendance.filter(a => a.class_type !== 'practical')
+  const practicalAttendance = data.attendance.filter(a => a.class_type === 'practical')
+
   const attendanceChartData = data.attendance.map(a => ({
-    subject: a.subject.length > 8 ? a.subject.slice(0, 8) + '..' : a.subject,
+    subject: (a.subject.length > 8 ? a.subject.slice(0, 8) + '..' : a.subject)
+      + (a.class_type === 'practical' ? ' (P)' : ' (T)'),
     percentage: parseFloat(a.percentage) || 0,
   }))
 
@@ -196,31 +200,38 @@ export default function StudentPortal() {
                 </ResponsiveContainer>
               </div>
             )}
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-[#F5F7FA] border-b border-gray-200">
-                  <tr>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Subject</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Present</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Total</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">%</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {data.attendance.map((a, i) => (
-                    <tr key={i} className="hover:bg-[#F5F7FA]">
-                      <td className="px-5 py-3 font-medium text-[#7B1113]">{a.subject}</td>
-                      <td className="px-5 py-3 text-green-600 font-medium">{a.present}</td>
-                      <td className="px-5 py-3 text-gray-600">{a.total}</td>
-                      <td className="px-5 py-3 font-medium">{a.percentage}%</td>
-                      <td className="px-5 py-3"><span className={`px-2.5 py-1 rounded-full text-xs font-medium ${a.percentage >= 75 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>{a.percentage >= 75 ? 'Safe' : 'Low'}</span></td>
+            {[{ key: 'theory', label: 'Theory Attendance', rows: theoryAttendance },
+              { key: 'practical', label: 'Practical Attendance', rows: practicalAttendance }].map(sec => (
+              <div key={sec.key} className="bg-white rounded-xl shadow-sm overflow-hidden mb-6">
+                <div className="px-5 py-3 bg-[#7B1113] text-white text-sm font-medium flex items-center justify-between">
+                  <span>{sec.label}</span>
+                  <span className="bg-white/15 px-2 py-0.5 rounded text-xs">{sec.rows.length} subjects</span>
+                </div>
+                <table className="w-full text-sm">
+                  <thead className="bg-[#F5F7FA] border-b border-gray-200">
+                    <tr>
+                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Subject</th>
+                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Present</th>
+                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Total</th>
+                      <th className="text-left px-5 py-3 text-gray-500 font-medium">%</th>
+                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              {data.attendance.length === 0 && <p className="text-center text-gray-400 py-10">No records</p>}
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {sec.rows.map((a, i) => (
+                      <tr key={i} className="hover:bg-[#F5F7FA]">
+                        <td className="px-5 py-3 font-medium text-[#7B1113]">{a.subject}</td>
+                        <td className="px-5 py-3 text-green-600 font-medium">{a.present}</td>
+                        <td className="px-5 py-3 text-gray-600">{a.total}</td>
+                        <td className="px-5 py-3 font-medium">{a.percentage}%</td>
+                        <td className="px-5 py-3"><span className={`px-2.5 py-1 rounded-full text-xs font-medium ${a.percentage >= 75 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>{a.percentage >= 75 ? 'Safe' : 'Low'}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {sec.rows.length === 0 && <p className="text-center text-gray-400 py-8">No {sec.key} records</p>}
+              </div>
+            ))}
           </>
         )}
 
@@ -459,7 +470,7 @@ export default function StudentPortal() {
                     <select required value={fbForm.subject} onChange={e => setFbForm({...fbForm, subject: e.target.value})}
                       className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#7B1113]/30">
                       <option value="">-- Select Subject --</option>
-                      {data.attendance.map(a => <option key={a.subject} value={a.subject}>{a.subject}</option>)}
+                      {[...new Set(data.attendance.map(a => a.subject))].map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </div>
                   {[

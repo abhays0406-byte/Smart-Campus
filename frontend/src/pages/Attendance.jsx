@@ -13,7 +13,7 @@ export default function Attendance() {
 
   const [filter, setFilter] = useState({
     department_id: '', semester: 1, section: 'A',
-    subject: '', date: new Date().toISOString().split('T')[0]
+    subject: '', class_type: 'theory', date: new Date().toISOString().split('T')[0]
   })
 
   useEffect(() => {
@@ -80,7 +80,7 @@ export default function Attendance() {
 
           {/* Filters */}
           <div className="bg-white rounded-xl shadow-sm p-5 mb-5">
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-4">
               <div>
                 <label className="block text-xs font-medium text-gray-500 mb-1">Department</label>
                 <select value={filter.department_id} onChange={e => setFilter({ ...filter, department_id: e.target.value })}
@@ -106,6 +106,14 @@ export default function Attendance() {
                 <label className="block text-xs font-medium text-gray-500 mb-1">Subject</label>
                 <input value={filter.subject} onChange={e => setFilter({ ...filter, subject: e.target.value })}
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]" placeholder="e.g. DBMS" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-500 mb-1">Class Type</label>
+                <select value={filter.class_type} onChange={e => setFilter({ ...filter, class_type: e.target.value })}
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#14B8A6]">
+                  <option value="theory">Theory</option>
+                  <option value="practical">Practical</option>
+                </select>
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>

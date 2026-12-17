@@ -18,12 +18,13 @@ router.get('/student', protect, async (req, res) => {
 
     const [attendance, timetable, exams, fees, notices] = await Promise.all([
       pool.query(`
-        SELECT subject,
+        SELECT subject, class_type,
           COUNT(*) FILTER (WHERE status='present') as present,
           COUNT(*) as total,
           ROUND(COUNT(*) FILTER (WHERE status='present') * 100.0 / NULLIF(COUNT(*),0),1) as percentage
         FROM attendance WHERE student_id = $1
-        GROUP BY subject
+        GROUP BY subject, class_type
+        ORDER BY class_type DESC, subject
       `, [req.user.id]),
       pool.query(`
         SELECT * FROM timetable
@@ -159,15 +160,15 @@ router.get('/hod', protect, async (req, res) => {
         ORDER BY created_at DESC LIMIT 5
       `),
       pool.query(`
-        SELECT a.subject, a.semester,
+        SELECT a.subject, a.semester, a.class_type,
           COUNT(*) FILTER (WHERE a.status='present') as present,
           COUNT(*) as total,
           ROUND(COUNT(*) FILTER (WHERE a.status='present') * 100.0 / NULLIF(COUNT(*),0),1) as percentage
         FROM attendance a
         JOIN student_profiles sp ON sp.user_id = a.student_id
         WHERE sp.department_id = $1
-        GROUP BY a.subject, a.semester
-        ORDER BY a.semester, a.subject
+        GROUP BY a.subject, a.semester, a.class_type
+        ORDER BY a.semester, a.class_type DESC, a.subject
       `, [tp.dept_id])
     ])
 
@@ -211,11 +212,12 @@ router.get('/parent', protect, async (req, res) => {
     const childrenData = await Promise.all(children.rows.map(async (child) => {
       const [attendance, exams, fees, notices] = await Promise.all([
         pool.query(`
-          SELECT subject,
+          SELECT subject, class_type,
             COUNT(*) FILTER (WHERE status='present') as present,
             COUNT(*) as total,
             ROUND(COUNT(*) FILTER (WHERE status='present') * 100.0 / NULLIF(COUNT(*),0),1) as percentage
-          FROM attendance WHERE student_id = $1 GROUP BY subject
+          FROM attendance WHERE student_id = $1 GROUP BY subject, class_type
+          ORDER BY class_type DESC, subject
         `, [child.id]),
         pool.query(`
           SELECT e.title, e.subject, e.exam_date, e.max_marks, er.marks_obtained

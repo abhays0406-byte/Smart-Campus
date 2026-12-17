@@ -18,7 +18,7 @@ export default function TeacherPortal() {
   const [tab, setTab] = useState('dashboard')
   const [students, setStudents] = useState([])
   const [attendance, setAttendance] = useState({})
-  const [attFilter, setAttFilter] = useState({ department_id: '', semester: 1, section: 'A', subject: '', date: new Date().toISOString().split('T')[0] })
+  const [attFilter, setAttFilter] = useState({ department_id: '', semester: 1, section: 'A', subject: '', class_type: 'theory', date: new Date().toISOString().split('T')[0] })
   const [departments, setDepartments] = useState([])
   const [saved, setSaved] = useState(false)
   const [teacherSubjects, setTeacherSubjects] = useState([])
@@ -94,7 +94,7 @@ export default function TeacherPortal() {
           <>
             <h1 className="text-2xl font-bold text-[#7B1113] mb-6">Mark Attendance</h1>
             <div className="bg-white rounded-xl shadow-sm p-5 mb-5">
-              <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-7 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-gray-500 mb-1">Department</label>
                   <select value={attFilter.department_id} onChange={e => setAttFilter({ ...attFilter, department_id: e.target.value })}
@@ -122,6 +122,14 @@ export default function TeacherPortal() {
                     className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#B5541A]">
                     <option value="">-- Select --</option>
                     {teacherSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Class Type</label>
+                  <select value={attFilter.class_type} onChange={e => setAttFilter({ ...attFilter, class_type: e.target.value })}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#B5541A]">
+                    <option value="theory">Theory</option>
+                    <option value="practical">Practical</option>
                   </select>
                 </div>
                 <div>

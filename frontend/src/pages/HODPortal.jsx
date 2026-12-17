@@ -29,7 +29,8 @@ export default function HODPortal() {
   const filteredStudents = semFilter === 'all' ? data.students : data.students.filter(s => s.semester == semFilter)
   const lowAttStudents = data.students.filter(s => s.attendance_pct !== null && parseFloat(s.attendance_pct) < 75)
   const subjectChartData = data.subjectAttendance.map(s => ({
-    subject: s.subject.length > 10 ? s.subject.slice(0, 10) + '..' : s.subject,
+    subject: (s.subject.length > 10 ? s.subject.slice(0, 10) + '..' : s.subject)
+      + (s.class_type === 'practical' ? ' (P)' : ' (T)'),
     percentage: parseFloat(s.percentage) || 0
   }))
 
@@ -244,6 +245,7 @@ export default function HODPortal() {
                   <thead className="bg-[#F5F7FA] border-b border-gray-200">
                     <tr>
                       <th className="text-left px-5 py-3 text-gray-500 font-medium">Subject</th>
+                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Type</th>
                       <th className="text-left px-5 py-3 text-gray-500 font-medium">Semester</th>
                       <th className="text-left px-5 py-3 text-gray-500 font-medium">Present</th>
                       <th className="text-left px-5 py-3 text-gray-500 font-medium">Total</th>
@@ -254,6 +256,11 @@ export default function HODPortal() {
                     {data.subjectAttendance.map((a, i) => (
                       <tr key={i} className="hover:bg-[#F5F7FA]">
                         <td className="px-5 py-3 font-medium text-[#142B4A]">{a.subject}</td>
+                        <td className="px-5 py-3">
+                          <span className={`px-2 py-0.5 rounded text-xs font-medium ${a.class_type === 'practical' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
+                            {a.class_type === 'practical' ? 'Practical' : 'Theory'}
+                          </span>
+                        </td>
                         <td className="px-5 py-3 text-gray-600">Sem {a.semester}</td>
                         <td className="px-5 py-3 text-green-600">{a.present}</td>
                         <td className="px-5 py-3 text-gray-600">{a.total}</td>

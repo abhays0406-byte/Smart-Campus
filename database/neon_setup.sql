@@ -67,10 +67,11 @@ CREATE TABLE IF NOT EXISTS attendance (
   section VARCHAR(10),
   subject VARCHAR(100) NOT NULL,
   date DATE NOT NULL,
+  class_type VARCHAR(10) NOT NULL DEFAULT 'theory' CHECK (class_type IN ('theory', 'practical')),
   status VARCHAR(10) NOT NULL CHECK (status IN ('present', 'absent', 'leave')),
   marked_by INTEGER REFERENCES users(id),
   created_at TIMESTAMP DEFAULT NOW(),
-  UNIQUE(student_id, subject, date)
+  UNIQUE(student_id, subject, class_type, date)
 );
 
 CREATE TABLE IF NOT EXISTS examinations (
