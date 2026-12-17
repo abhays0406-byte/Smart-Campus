@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { GraduationCap, ClipboardList, Calendar, IndianRupee, Bell, FileUp, MessageSquare, Star, BookOpen } from 'lucide-react'
+import { GraduationCap, ClipboardList, Calendar, IndianRupee, Bell, FileUp, MessageSquare, Star, BookOpen, BookMarked } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import ProfileSummaryCard from '../components/student/ProfileSummaryCard'
 import AttendanceOverviewCards from '../components/student/AttendanceOverviewCards'
@@ -18,11 +18,13 @@ import UpcomingAssignmentsCard from '../components/student/UpcomingAssignmentsCa
 import StudentAssignmentsTab from '../components/student/StudentAssignmentsTab'
 import StudentAttendanceTab from '../components/student/StudentAttendanceTab'
 import ExtraAttendanceTab from '../components/student/ExtraAttendanceTab'
+import StudentAcademicsTab from '../components/student/StudentAcademicsTab'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 const tabs = [
   { key: 'dashboard', label: 'Dashboard', icon: GraduationCap },
+  { key: 'academics', label: 'Academics', icon: BookMarked },
   { key: 'attendance', label: 'Attendance', icon: ClipboardList },
   { key: 'timetable', label: 'Timetable', icon: Calendar },
   { key: 'assignments', label: 'Assignments', icon: BookOpen },
@@ -246,6 +248,10 @@ export default function StudentPortal() {
               </div>
             </div>
           </>
+        )}
+
+        {tab === 'academics' && (
+          <StudentAcademicsTab profile={data.profile} />
         )}
 
         {tab === 'assignments' && (
