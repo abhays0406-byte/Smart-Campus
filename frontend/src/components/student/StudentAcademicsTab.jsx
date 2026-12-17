@@ -652,8 +652,11 @@ export default function StudentAcademicsTab({ profile }) {
                     </span>
                     <div className="flex items-center gap-1.5">
                       {s.credits && (
-                        <span className="text-[11px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
-                          {s.credits} Cr
+                        <span
+                          title="Catalog credit value (default 3 unless updated by admin)"
+                          className="text-[11px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full"
+                        >
+                          {s.credits} Cr*
                         </span>
                       )}
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium capitalize ${

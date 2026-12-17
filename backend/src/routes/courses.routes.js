@@ -32,6 +32,11 @@ router.get('/', protect, async (req, res) => {
       if (!sp.rows.length) return res.status(404).json({ message: 'Student profile not found' })
       params.push(sp.rows[0].department_id)
       conditions.push(`c.department_id = $${params.length}`)
+    } else if (['teacher', 'hod'].includes(req.user.role)) {
+      const tp = await pool.query('SELECT department_id FROM teacher_profiles WHERE user_id = $1', [req.user.id])
+      if (!tp.rows.length) return res.json([])
+      params.push(tp.rows[0].department_id)
+      conditions.push(`c.department_id = $${params.length}`)
     } else if (req.query.department_id !== undefined && req.query.department_id !== '') {
       const deptId = parsePositiveInt(req.query.department_id)
       if (!deptId) return res.status(400).json({ message: 'Invalid department_id' })

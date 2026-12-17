@@ -288,15 +288,21 @@ async function initTables() {
             CHECK (semester BETWEEN 1 AND 8);
         END IF;
 
-        IF NOT EXISTS (
+        IF EXISTS (
           SELECT 1 FROM pg_constraint
           WHERE conrelid = 'courses'::regclass
             AND conname = 'courses_credits_check'
         ) THEN
-          ALTER TABLE courses
-            ADD CONSTRAINT courses_credits_check
-            CHECK (credits IS NULL OR credits > 0);
+          ALTER TABLE courses DROP CONSTRAINT courses_credits_check;
         END IF;
+
+        IF NOT EXISTS (SELECT 1 FROM courses WHERE credits IS NULL) THEN
+          ALTER TABLE courses ALTER COLUMN credits SET NOT NULL;
+        END IF;
+
+        ALTER TABLE courses
+          ADD CONSTRAINT courses_credits_check
+          CHECK (credits > 0);
       END $$;
 
       CREATE INDEX IF NOT EXISTS idx_courses_dept_sem

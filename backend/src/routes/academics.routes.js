@@ -676,12 +676,13 @@ router.post('/staff/syllabus', protect, authorize(...STAFF_ROLES), async (req, r
     if (!allowed) return res.status(403).json({ message: 'Not authorized to manage syllabus for this subject' })
 
     const courseId = await resolveCourseId(department_id, semester, subject)
+    const completedAt = status === 'completed' ? new Date() : null
     const result = await pool.query(
       `INSERT INTO syllabus_units
          (department_id, semester, course_id, subject, unit_number, title, topics, status, completed_at, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $8 = 'completed' THEN NOW() ELSE NULL END, $9)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
-      [department_id, semester, courseId, subject, unit_number, title, topics || null, status, req.user.id]
+      [department_id, semester, courseId, subject, unit_number, title, topics || null, status, completedAt, req.user.id]
     )
     res.status(201).json(result.rows[0])
   } catch (err) {
@@ -714,15 +715,14 @@ router.patch('/staff/syllabus/:id', protect, authorize(...STAFF_ROLES), async (r
     const nextTitle = parsed.data.title ?? existing.title
     const nextTopics = parsed.data.topics !== undefined ? parsed.data.topics : existing.topics
     const nextStatus = parsed.data.status ?? existing.status
+    const nextCompletedAt = nextStatus === 'completed' ? (existing.completed_at || new Date()) : null
 
     const updated = await pool.query(
       `UPDATE syllabus_units
-       SET title = $1, topics = $2, status = $3,
-           completed_at = CASE WHEN $3 = 'completed' THEN COALESCE(completed_at, NOW()) ELSE NULL END,
-           updated_by = $4
-       WHERE id = $5
+       SET title = $1, topics = $2, status = $3, completed_at = $4, updated_by = $5
+       WHERE id = $6
        RETURNING *`,
-      [nextTitle, nextTopics, nextStatus, req.user.id, unitId]
+      [nextTitle, nextTopics, nextStatus, nextCompletedAt, req.user.id, unitId]
     )
     res.json(updated.rows[0])
   } catch {
