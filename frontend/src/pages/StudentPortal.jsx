@@ -3,6 +3,12 @@ import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
 import { GraduationCap, ClipboardList, Calendar, IndianRupee, Bell, FileUp, MessageSquare, Star, CheckCircle, Clock, XCircle } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
+import ProfileSummaryCard from '../components/student/ProfileSummaryCard'
+import AttendanceOverviewCards from '../components/student/AttendanceOverviewCards'
+import AttendanceShortageCard from '../components/student/AttendanceShortageCard'
+import FeeSummaryCard from '../components/student/FeeSummaryCard'
+import PerformanceOverviewCard from '../components/student/PerformanceOverviewCard'
+import NoticesCard from '../components/student/NoticesCard'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -92,10 +98,6 @@ export default function StudentPortal() {
 
   if (!data) return <div className="flex h-screen items-center justify-center bg-[#F5F7FA]"><div className="text-[#7B1113] font-medium">Loading...</div></div>
 
-  const overallAttendance = data.attendance.length > 0
-    ? Math.round(data.attendance.reduce((a, b) => a + parseFloat(b.percentage || 0), 0) / data.attendance.length)
-    : 0
-
   const theoryAttendance = data.attendance.filter(a => a.class_type !== 'practical')
   const practicalAttendance = data.attendance.filter(a => a.class_type === 'practical')
 
@@ -125,26 +127,31 @@ export default function StudentPortal() {
 
         {tab === 'dashboard' && (
           <>
-            <div className="mb-6">
-              <h1 className="text-2xl font-bold text-[#7B1113]">Welcome, {user.name}!</h1>
-              <p className="text-gray-500 text-sm mt-0.5">{data.profile.dept_code} · Sem {data.profile.semester} · Section {data.profile.section}</p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-6">
-              <div className="bg-white rounded-xl shadow-sm p-5">
-                <p className="text-gray-500 text-sm">Overall Attendance</p>
-                <p className={`text-3xl font-bold mt-1 ${overallAttendance >= 75 ? 'text-[#16A34A]' : 'text-red-500'}`}>{overallAttendance}%</p>
-                {overallAttendance < 75 && <p className="text-red-400 text-xs mt-1">⚠ Below 75%</p>}
+            {/* Profile summary + Fee summary */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-5">
+              <div className="lg:col-span-2 min-w-0">
+                <ProfileSummaryCard profile={data.profile} name={user.name} />
               </div>
-              <div className="bg-white rounded-xl shadow-sm p-5">
-                <p className="text-gray-500 text-sm">Upcoming Exams</p>
-                <p className="text-3xl font-bold text-[#7B1113] mt-1">{data.exams.filter(e => new Date(e.exam_date) >= new Date()).length}</p>
-              </div>
-              <div className="bg-white rounded-xl shadow-sm p-5">
-                <p className="text-gray-500 text-sm">Pending Fees</p>
-                <p className="text-3xl font-bold text-red-500 mt-1">₹{data.fees.reduce((a, b) => a + parseFloat(b.pending || 0), 0).toLocaleString()}</p>
+              <div className="min-w-0">
+                <FeeSummaryCard fees={data.fees} />
               </div>
             </div>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-6">
+
+            {/* Attendance overview: overall / theory / practical */}
+            <AttendanceOverviewCards attendance={data.attendance} />
+
+            {/* Shortage + Academic performance */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5">
+              <div className="min-w-0">
+                <AttendanceShortageCard attendance={data.attendance} />
+              </div>
+              <div className="min-w-0">
+                <PerformanceOverviewCard exams={data.exams} />
+              </div>
+            </div>
+
+            {/* Charts */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5 mb-5">
               <div className="bg-white rounded-xl shadow-sm p-5">
                 <h2 className="font-semibold text-[#7B1113] mb-4">Subject-wise Attendance</h2>
                 {attendanceChartData.length === 0 ? <p className="text-gray-400 text-sm text-center py-10">No data</p> : (
@@ -177,19 +184,9 @@ export default function StudentPortal() {
                 )}
               </div>
             </div>
-            <div className="bg-white rounded-xl shadow-sm p-5">
-              <h2 className="font-semibold text-[#7B1113] mb-4">Recent Notices</h2>
-              {data.notices.length === 0 ? <p className="text-gray-400 text-sm">No notices</p> : (
-                <div className="space-y-3">
-                  {data.notices.map(n => (
-                    <div key={n.id} className="border-l-4 border-[#B5541A] pl-4">
-                      <p className="font-medium text-[#7B1113] text-sm">{n.title}</p>
-                      <p className="text-gray-500 text-xs mt-0.5">{n.content}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+
+            {/* Notices */}
+            <NoticesCard notices={data.notices} />
           </>
         )}
 
