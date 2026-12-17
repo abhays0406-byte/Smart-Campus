@@ -3,6 +3,7 @@ import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
 import { Users, ClipboardList, Calendar, Bell, CheckCircle, XCircle, Clock, Save, BookOpen } from 'lucide-react'
 import TeacherAssignmentsTab from '../components/assignments/TeacherAssignmentsTab'
+import { decorateClass, todayWeekday, nowMinutes, toMinutes } from '../components/student/timetableUtils'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -23,6 +24,7 @@ export default function TeacherPortal() {
   const [attFilter, setAttFilter] = useState({ department_id: '', semester: 1, section: 'A', subject: '', class_type: 'theory', date: new Date().toISOString().split('T')[0] })
   const [departments, setDepartments] = useState([])
   const [saved, setSaved] = useState(false)
+  const [ttView, setTtView] = useState('weekly')
   const [teacherSubjects, setTeacherSubjects] = useState([])
 
   useEffect(() => {
@@ -194,33 +196,69 @@ export default function TeacherPortal() {
 
         {tab === 'assignments' && <TeacherAssignmentsTab />}
 
-        {tab === 'timetable' && (
-          <>
-            <h1 className="text-2xl font-bold text-[#7B1113] mb-6">My Timetable</h1>
-            <div className="space-y-3">
-              {DAYS.map(day => {
-                const entries = data.timetable.filter(t => t.day === day)
-                return (
-                  <div key={day} className="bg-white rounded-xl shadow-sm overflow-hidden">
-                    <div className="px-5 py-3 bg-[#7B1113] text-white text-sm font-medium">{day}</div>
-                    {entries.length === 0 ? <p className="px-5 py-3 text-gray-400 text-sm">No classes</p> : (
-                      <div className="divide-y divide-gray-100">
-                        {entries.map(e => (
-                          <div key={e.id} className="px-5 py-3 flex items-center gap-4">
-                            <span className="text-[#B5541A] font-medium text-sm w-32">{e.start_time?.slice(0,5)} – {e.end_time?.slice(0,5)}</span>
-                            <span className="font-medium text-[#7B1113]">{e.subject}</span>
-                            <span className="bg-[#7B1113]/10 text-[#7B1113] px-2 py-0.5 rounded text-xs">{e.dept_code} Sem {e.semester}-{e.section}</span>
-                            {e.room && <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">{e.room}</span>}
+        {tab === 'timetable' && (() => {
+          const tDay = todayWeekday()
+          const cMins = nowMinutes()
+          const decorated = (data.timetable || []).map(r => ({ ...r, ...decorateClass(r) }))
+          const visibleDays = ttView === 'today' ? (DAYS.includes(tDay) ? [tDay] : []) : DAYS
+          return (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                <h1 className="text-2xl font-bold text-[#7B1113]">My Timetable</h1>
+                <div className="inline-flex bg-white rounded-xl p-1 shadow-sm border border-gray-200">
+                  {[{ k: 'weekly', l: 'Weekly' }, { k: 'today', l: 'Today' }].map(v => (
+                    <button key={v.k} onClick={() => setTtView(v.k)}
+                      className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${ttView === v.k ? 'bg-[#7B1113] text-white' : 'text-gray-600 hover:text-[#7B1113]'}`}>
+                      {v.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {visibleDays.length === 0 ? (
+                <div className="bg-white rounded-xl shadow-sm p-8 text-center text-gray-500 text-sm">
+                  Sunday — No classes scheduled today.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {visibleDays.map(day => {
+                    const entries = decorated.filter(t => t.day === day)
+                    const isToday = day === tDay
+                    return (
+                      <div key={day} className="bg-white rounded-xl shadow-sm overflow-hidden">
+                        <div className={`px-5 py-3 text-white text-sm font-medium flex items-center justify-between ${isToday ? 'bg-[#B5541A]' : 'bg-[#7B1113]'}`}>
+                          <span>{day}{isToday ? ' • Today' : ''}</span>
+                          <span className="text-xs opacity-90">{entries.length} classes</span>
+                        </div>
+                        {entries.length === 0 ? <p className="px-5 py-3 text-gray-400 text-sm">No classes</p> : (
+                          <div className="divide-y divide-gray-100">
+                            {entries.map(e => {
+                              const ongoing = isToday && cMins >= toMinutes(e.start_time) && cMins < toMinutes(e.end_time)
+                              return (
+                                <div key={e.id} className={`px-5 py-3 flex flex-wrap items-center justify-between gap-2 ${ongoing ? 'bg-emerald-50/70 border-l-4 border-emerald-600' : ''}`}>
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    <span className="text-[#B5541A] font-medium text-sm">{e.start_time?.slice(0,5)} – {e.end_time?.slice(0,5)}</span>
+                                    <span className="font-medium text-[#7B1113]">{e.subject}</span>
+                                    <span className="bg-[#7B1113]/10 text-[#7B1113] px-2 py-0.5 rounded text-xs">{e.dept_code} Sem {e.semester}-{e.section}</span>
+                                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${e.classType === 'practical' ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-700'}`}>
+                                      {e.classType === 'practical' ? 'Practical' : 'Theory'}
+                                    </span>
+                                    {e.batch && <span className="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full text-xs font-semibold">{e.batch}</span>}
+                                    {ongoing && <span className="bg-emerald-600 text-white px-2 py-0.5 rounded-full text-xs font-semibold">Current Class</span>}
+                                  </div>
+                                  {e.room && <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">{e.room}</span>}
+                                </div>
+                              )
+                            })}
                           </div>
-                        ))}
+                        )}
                       </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </>
-        )}
+                    )
+                  })}
+                </div>
+              )}
+            </>
+          )
+        })()}
 
         {tab === 'notices' && (
           <>

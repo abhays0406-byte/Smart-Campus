@@ -19,6 +19,7 @@ import StudentAssignmentsTab from '../components/student/StudentAssignmentsTab'
 import StudentAttendanceTab from '../components/student/StudentAttendanceTab'
 import ExtraAttendanceTab from '../components/student/ExtraAttendanceTab'
 import StudentAcademicsTab from '../components/student/StudentAcademicsTab'
+import StudentTimetableTab from '../components/student/StudentTimetableTab'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -268,32 +269,7 @@ export default function StudentPortal() {
           <StudentAttendanceTab profile={data.profile} refreshTrigger={attRefreshKey} />
         )}
 
-        {tab === 'timetable' && (
-          <>
-            <h1 className="text-2xl font-bold text-[#7B1113] mb-6">My Timetable</h1>
-            <div className="space-y-3">
-              {DAYS.map(day => {
-                const entries = data.timetable.filter(t => t.day === day)
-                return (
-                  <div key={day} className="bg-white rounded-xl shadow-sm overflow-hidden">
-                    <div className="px-5 py-3 bg-[#7B1113] text-white text-sm font-medium">{day}</div>
-                    {entries.length === 0 ? <p className="px-5 py-3 text-gray-400 text-sm">No classes</p> : (
-                      <div className="divide-y divide-gray-100">
-                        {entries.map(e => (
-                          <div key={e.id} className="px-5 py-3 flex items-center gap-4">
-                            <span className="text-[#B5541A] font-medium text-sm w-32 flex-shrink-0">{e.start_time?.slice(0,5)} – {e.end_time?.slice(0,5)}</span>
-                            <span className="font-medium text-[#7B1113]">{e.subject}</span>
-                            {e.room && <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs ml-auto">{e.room}</span>}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </>
-        )}
+        {tab === 'timetable' && <StudentTimetableTab />}
 
         {tab === 'exams' && (
           <>
