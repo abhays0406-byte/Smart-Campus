@@ -1,21 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Bell, Search, X } from 'lucide-react'
-import API from '../services/api'
+import { useNotifications } from '../context/useNotifications'
 
 export default function Navbar({ user }) {
-  const [notifications, setNotifications] = useState([])
+  const { notifications, unreadCount: unread, markingAll, markAllAsRead, actionError } = useNotifications()
   const [showNotif, setShowNotif] = useState(false)
-
-  useEffect(() => {
-    API.get('/notifications').then(r => setNotifications(r.data)).catch(() => {})
-  }, [])
-
-  const unread = notifications.filter(n => !n.is_read).length
-
-  const markAllRead = async () => {
-    await API.patch('/notifications/read-all').catch(() => {})
-    setNotifications(notifications.map(n => ({ ...n, is_read: true })))
-  }
 
   const typeColor = {
     info: 'bg-blue-100 text-blue-700',
@@ -55,20 +44,29 @@ export default function Navbar({ user }) {
                 <h3 className="font-semibold text-[#7B1113] text-sm">Notifications</h3>
                 <div className="flex items-center gap-2">
                   {unread > 0 && (
-                    <button onClick={markAllRead} className="text-xs text-[#B5541A] hover:underline">Mark all read</button>
+                    <button
+                      onClick={markAllAsRead}
+                      disabled={markingAll}
+                      className="text-xs text-[#B5541A] hover:underline disabled:opacity-50"
+                    >
+                      {markingAll ? 'Marking...' : 'Mark all read'}
+                    </button>
                   )}
                   <button onClick={() => setShowNotif(false)} className="text-gray-400 hover:text-gray-600">
                     <X size={16} />
                   </button>
                 </div>
               </div>
+              {actionError && (
+                <p className="px-4 py-2 text-xs text-red-600 bg-red-50 border-b border-red-100">{actionError}</p>
+              )}
               <div className="max-h-72 overflow-y-auto">
                 {notifications.length === 0 ? (
                   <p className="text-center text-gray-400 text-sm py-6">No notifications</p>
                 ) : notifications.map(n => (
                   <div key={n.id} className={`px-4 py-3 border-b border-gray-50 ${!n.is_read ? 'bg-red-50/30' : ''}`}>
                     <div className="flex items-start gap-2">
-                      <span className={`px-1.5 py-0.5 rounded text-xs font-medium capitalize flex-shrink-0 ${typeColor[n.type]}`}>{n.type}</span>
+                      <span className={`px-1.5 py-0.5 rounded text-xs font-medium capitalize flex-shrink-0 ${typeColor[n.type] || typeColor.info}`}>{n.type}</span>
                       <div>
                         <p className="text-sm font-medium text-[#7B1113]">{n.title}</p>
                         {n.message && <p className="text-xs text-gray-500 mt-0.5">{n.message}</p>}

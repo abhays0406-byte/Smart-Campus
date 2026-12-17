@@ -13,6 +13,7 @@ import TodayTimetableCard from '../components/student/TodayTimetableCard'
 import UpcomingClassesCard from '../components/student/UpcomingClassesCard'
 import UpcomingExamsCard from '../components/student/UpcomingExamsCard'
 import RecentResultsCard from '../components/student/RecentResultsCard'
+import StudentNotificationsCard from '../components/student/StudentNotificationsCard'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -209,8 +210,15 @@ export default function StudentPortal() {
               </div>
             </div>
 
-            {/* Notices */}
-            <NoticesCard notices={data.notices} />
+            {/* Notices + Notifications */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5">
+              <div className="min-w-0">
+                <NoticesCard notices={data.notices} />
+              </div>
+              <div className="min-w-0">
+                <StudentNotificationsCard />
+              </div>
+            </div>
           </>
         )}
 
