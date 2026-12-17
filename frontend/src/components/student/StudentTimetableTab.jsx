@@ -273,7 +273,7 @@ export default function StudentTimetableTab() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 w-full min-w-0">
       {/* Header & View Switcher */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
@@ -407,12 +407,12 @@ export default function StudentTimetableTab() {
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl shadow-sm p-4 flex flex-wrap items-center gap-3">
+      <div className="bg-white rounded-xl shadow-sm p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <select
           aria-label="Semester"
           value={semester}
           onChange={(e) => setSemester(e.target.value)}
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
+          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
         >
           {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => (
             <option key={s} value={s}>
@@ -425,7 +425,7 @@ export default function StudentTimetableTab() {
           aria-label="Class Type"
           value={classType}
           onChange={(e) => setClassType(e.target.value)}
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
+          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
         >
           <option value="all">All Classes</option>
           <option value="theory">Theory Only</option>
@@ -437,14 +437,14 @@ export default function StudentTimetableTab() {
           value={batchFilter}
           disabled={Boolean(cohort?.batch)}
           onChange={(e) => setBatchFilter(e.target.value)}
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#7B1113] disabled:bg-gray-100 disabled:text-gray-500"
+          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#7B1113] disabled:bg-gray-100 disabled:text-gray-500"
         >
           <option value="all">All Batches (B1 & B2)</option>
           <option value="B1">Batch B1</option>
           <option value="B2">Batch B2</option>
         </select>
 
-        <div className="relative flex-1 min-w-[180px]">
+        <div className="relative w-full min-w-0">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
