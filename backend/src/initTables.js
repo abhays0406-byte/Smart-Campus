@@ -34,7 +34,139 @@ async function initTables() {
         UNIQUE(student_id, subject)
       )
     `)
-    console.log('✓ attendance_requests & feedback tables ready')
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS assignments (
+        id SERIAL PRIMARY KEY,
+        teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE RESTRICT,
+        semester INTEGER NOT NULL CHECK (semester BETWEEN 1 AND 8),
+        section VARCHAR(20) NOT NULL,
+        course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
+        subject VARCHAR(150) NOT NULL,
+        subject_code VARCHAR(30),
+        title VARCHAR(200) NOT NULL,
+        description TEXT,
+        due_at TIMESTAMP NOT NULL,
+        max_marks NUMERIC(6,2) NOT NULL CHECK (max_marks > 0),
+        allow_late BOOLEAN NOT NULL DEFAULT false,
+        allow_resubmission BOOLEAN NOT NULL DEFAULT false,
+        status VARCHAR(20) NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'published', 'closed')),
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS assignment_attachments (
+        id SERIAL PRIMARY KEY,
+        assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+        filename VARCHAR(255) NOT NULL,
+        mime_type VARCHAR(100) NOT NULL,
+        file_size INTEGER NOT NULL CHECK (file_size > 0 AND file_size <= 5242880),
+        file_data BYTEA NOT NULL,
+        uploaded_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS assignment_submissions (
+        id SERIAL PRIMARY KEY,
+        assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+        submission_text TEXT,
+        status VARCHAR(20) NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'evaluated')),
+        is_late BOOLEAN NOT NULL DEFAULT false,
+        attempt_number INTEGER NOT NULL DEFAULT 1 CHECK (attempt_number >= 1),
+        submitted_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        marks_obtained NUMERIC(6,2) CHECK (marks_obtained IS NULL OR marks_obtained >= 0),
+        feedback TEXT,
+        evaluated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        evaluated_at TIMESTAMP,
+        CONSTRAINT uq_assignment_submissions_attempt UNIQUE (assignment_id, student_id, attempt_number)
+      );
+
+      CREATE TABLE IF NOT EXISTS submission_attachments (
+        id SERIAL PRIMARY KEY,
+        submission_id INTEGER NOT NULL REFERENCES assignment_submissions(id) ON DELETE CASCADE,
+        file_name VARCHAR(255) NOT NULL,
+        mime_type VARCHAR(100) NOT NULL,
+        file_size INTEGER NOT NULL CHECK (file_size > 0 AND file_size <= 5242880),
+        file_data BYTEA NOT NULL,
+        uploaded_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_assignments_dept_sem_sec
+        ON assignments (department_id, semester, section);
+      CREATE INDEX IF NOT EXISTS idx_assignments_teacher_status
+        ON assignments (teacher_id, status);
+      CREATE INDEX IF NOT EXISTS idx_assignments_due_at
+        ON assignments (due_at);
+      CREATE INDEX IF NOT EXISTS idx_assignment_attachments_assignment
+        ON assignment_attachments (assignment_id);
+      CREATE INDEX IF NOT EXISTS idx_submissions_student_assignment
+        ON assignment_submissions (student_id, assignment_id);
+      CREATE INDEX IF NOT EXISTS idx_submission_attachments_submission
+        ON submission_attachments (submission_id);
+
+      CREATE OR REPLACE FUNCTION set_assignment_updated_at()
+      RETURNS TRIGGER AS $$
+      BEGIN
+        NEW.updated_at = NOW();
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      DROP TRIGGER IF EXISTS trg_assignments_updated_at ON assignments;
+      CREATE TRIGGER trg_assignments_updated_at
+        BEFORE UPDATE ON assignments
+        FOR EACH ROW
+        EXECUTE FUNCTION set_assignment_updated_at();
+
+      CREATE OR REPLACE FUNCTION validate_submission_marks()
+      RETURNS TRIGGER AS $$
+      DECLARE
+        v_max_marks NUMERIC(6,2);
+      BEGIN
+        IF NEW.marks_obtained IS NOT NULL THEN
+          SELECT max_marks INTO v_max_marks FROM assignments WHERE id = NEW.assignment_id;
+          IF v_max_marks IS NULL THEN
+            RAISE EXCEPTION 'Referenced assignment % does not exist', NEW.assignment_id
+              USING ERRCODE = '23503';
+          END IF;
+          IF NEW.marks_obtained > v_max_marks THEN
+            RAISE EXCEPTION 'marks_obtained (%) cannot exceed assignment max_marks (%)', NEW.marks_obtained, v_max_marks
+              USING ERRCODE = '23514';
+          END IF;
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      DROP TRIGGER IF EXISTS trg_submission_check_marks ON assignment_submissions;
+      CREATE TRIGGER trg_submission_check_marks
+        BEFORE INSERT OR UPDATE OF marks_obtained, assignment_id ON assignment_submissions
+        FOR EACH ROW
+        EXECUTE FUNCTION validate_submission_marks();
+
+      CREATE OR REPLACE FUNCTION validate_assignment_max_marks()
+      RETURNS TRIGGER AS $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM assignment_submissions
+          WHERE assignment_id = NEW.id
+            AND marks_obtained IS NOT NULL
+            AND marks_obtained > NEW.max_marks
+        ) THEN
+          RAISE EXCEPTION 'Cannot lower max_marks (%) below existing marks_obtained', NEW.max_marks
+            USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      DROP TRIGGER IF EXISTS trg_assignments_check_max_marks ON assignments;
+      CREATE TRIGGER trg_assignments_check_max_marks
+        BEFORE UPDATE OF max_marks ON assignments
+        FOR EACH ROW
+        EXECUTE FUNCTION validate_assignment_max_marks();
+    `)
+    console.log('✓ attendance_requests, feedback & assignments tables ready')
   } catch (err) {
     console.error('Table init error:', err.message)
   }
