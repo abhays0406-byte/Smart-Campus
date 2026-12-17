@@ -19,10 +19,12 @@ CREATE TABLE IF NOT EXISTS assignments (
   max_marks NUMERIC(6,2) NOT NULL CHECK (max_marks > 0),
   allow_late BOOLEAN NOT NULL DEFAULT false,
   allow_resubmission BOOLEAN NOT NULL DEFAULT false,
-  status VARCHAR(20) NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'published', 'closed')),
+  status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'closed')),
   created_at TIMESTAMP NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE assignments ALTER COLUMN status SET DEFAULT 'draft';
 
 -- 2. Assignment Attachments (teacher reference materials, stored as BYTEA)
 CREATE TABLE IF NOT EXISTS assignment_attachments (
