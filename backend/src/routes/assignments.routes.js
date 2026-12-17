@@ -738,7 +738,7 @@ router.post(
       await client.query('COMMIT')
       res.status(201).json(inserted)
     } catch (err) {
-      await client.query('ROLLBACK')
+      try { await client.query('ROLLBACK') } catch {}
       if (err.code === '23514') {
         return res.status(400).json({ message: 'Attachment violates size constraints' })
       }
@@ -902,7 +902,7 @@ router.post(
       })
       res.status(201).json({ ...submission, attachments })
     } catch (err) {
-      await client.query('ROLLBACK')
+      try { await client.query('ROLLBACK') } catch {}
       if (err.code === '23505') {
         return res.status(409).json({ message: 'Duplicate submission attempt conflict, please retry' })
       }
