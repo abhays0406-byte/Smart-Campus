@@ -27,10 +27,12 @@ router.get('/student', protect, async (req, res) => {
         ORDER BY class_type DESC, subject
       `, [req.user.id]),
       pool.query(`
-        SELECT * FROM timetable
-        WHERE department_id = $1 AND semester = $2 AND section IN ($3, $4, $5)
-        ORDER BY CASE day WHEN 'Monday' THEN 1 WHEN 'Tuesday' THEN 2 WHEN 'Wednesday' THEN 3
-          WHEN 'Thursday' THEN 4 WHEN 'Friday' THEN 5 WHEN 'Saturday' THEN 6 END, start_time
+        SELECT t.*, u.name AS teacher_name
+        FROM timetable t
+        LEFT JOIN users u ON u.id = t.teacher_id
+        WHERE t.department_id = $1 AND t.semester = $2 AND t.section IN ($3, $4, $5)
+        ORDER BY CASE t.day WHEN 'Monday' THEN 1 WHEN 'Tuesday' THEN 2 WHEN 'Wednesday' THEN 3
+          WHEN 'Thursday' THEN 4 WHEN 'Friday' THEN 5 WHEN 'Saturday' THEN 6 END, t.start_time
       `, [sp.department_id, sp.semester, sp.section, sp.section+'-B1', sp.section+'-B2']),
       pool.query(`
         SELECT e.*, er.marks_obtained

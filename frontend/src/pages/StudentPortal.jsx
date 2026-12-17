@@ -9,6 +9,8 @@ import AttendanceShortageCard from '../components/student/AttendanceShortageCard
 import FeeSummaryCard from '../components/student/FeeSummaryCard'
 import PerformanceOverviewCard from '../components/student/PerformanceOverviewCard'
 import NoticesCard from '../components/student/NoticesCard'
+import TodayTimetableCard from '../components/student/TodayTimetableCard'
+import UpcomingClassesCard from '../components/student/UpcomingClassesCard'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -139,6 +141,16 @@ export default function StudentPortal() {
 
             {/* Attendance overview: overall / theory / practical */}
             <AttendanceOverviewCards attendance={data.attendance} />
+
+            {/* Today's timetable + upcoming classes */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5">
+              <div className="min-w-0">
+                <TodayTimetableCard timetable={data.timetable} />
+              </div>
+              <div className="min-w-0">
+                <UpcomingClassesCard timetable={data.timetable} />
+              </div>
+            </div>
 
             {/* Shortage + Academic performance */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5">
