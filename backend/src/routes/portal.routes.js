@@ -2,30 +2,41 @@ const express = require('express')
 const router = express.Router()
 const pool = require('../config/db')
 const protect = require('../middleware/auth.middleware')
+const { authorize } = require('../middleware/auth.middleware')
+const {
+  parsePositiveInt,
+  parseSemester,
+  parseClassType,
+  parseAttendanceStatus,
+  parseISODate,
+  parseYearMonth,
+  getTodayIST,
+  getCurrentMonthIST,
+  isValidHttpUrl,
+  calculateMetrics,
+} = require('../utils/attendanceCalc')
+const {
+  getStudentProfile,
+  getStudentCohortAttendance,
+  getStudentRequestAllowance,
+  isStaffAuthorizedForCohort,
+} = require('../utils/attendanceQueries')
+const {
+  notifyAttendanceRequestReviewed,
+  notifyAttendanceRequestWithdrawn,
+} = require('../utils/attendanceNotifications')
+
+const STAFF_ATTENDANCE_ROLES = ['teacher', 'hod', 'college_admin', 'super_admin']
+const VALID_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn']
 
 // Student ka apna data
-router.get('/student', protect, async (req, res) => {
+router.get('/student', protect, authorize('student'), async (req, res) => {
   try {
-    const profile = await pool.query(`
-      SELECT sp.*, d.name as department, d.code as dept_code
-      FROM student_profiles sp
-      JOIN departments d ON d.id = sp.department_id
-      WHERE sp.user_id = $1
-    `, [req.user.id])
+    const sp = await getStudentProfile(req.user.id)
+    if (!sp) return res.status(404).json({ message: 'Profile not found' })
 
-    if (!profile.rows.length) return res.status(404).json({ message: 'Profile not found' })
-    const sp = profile.rows[0]
-
-    const [attendance, timetable, exams, fees, notices] = await Promise.all([
-      pool.query(`
-        SELECT subject, class_type,
-          COUNT(*) FILTER (WHERE status='present') as present,
-          COUNT(*) as total,
-          ROUND(COUNT(*) FILTER (WHERE status='present') * 100.0 / NULLIF(COUNT(*),0),1) as percentage
-        FROM attendance WHERE student_id = $1
-        GROUP BY subject, class_type
-        ORDER BY class_type DESC, subject
-      `, [req.user.id]),
+    const [cohortAttendance, timetable, exams, fees, notices] = await Promise.all([
+      getStudentCohortAttendance(req.user.id, sp.semester),
       pool.query(`
         SELECT t.*, u.name AS teacher_name
         FROM timetable t
@@ -33,7 +44,7 @@ router.get('/student', protect, async (req, res) => {
         WHERE t.department_id = $1 AND t.semester = $2 AND t.section IN ($3, $4, $5)
         ORDER BY CASE t.day WHEN 'Monday' THEN 1 WHEN 'Tuesday' THEN 2 WHEN 'Wednesday' THEN 3
           WHEN 'Thursday' THEN 4 WHEN 'Friday' THEN 5 WHEN 'Saturday' THEN 6 END, t.start_time
-      `, [sp.department_id, sp.semester, sp.section, sp.section+'-B1', sp.section+'-B2']),
+      `, [sp.department_id, sp.semester, sp.section, sp.section + '-B1', sp.section + '-B2']),
       pool.query(`
         SELECT e.*, er.marks_obtained
         FROM examinations e
@@ -59,13 +70,19 @@ router.get('/student', protect, async (req, res) => {
 
     res.json({
       profile: sp,
-      attendance: attendance.rows,
+      attendance: cohortAttendance.subjects,
+      attendance_summary: {
+        semester: sp.semester,
+        overall: cohortAttendance.overall,
+        theory: cohortAttendance.theory,
+        practical: cohortAttendance.practical,
+      },
       timetable: timetable.rows,
       exams: exams.rows,
       fees: fees.rows,
       notices: notices.rows
     })
-  } catch (err) {
+  } catch {
     res.status(500).json({ message: 'Server error' })
   }
 })
@@ -212,15 +229,8 @@ router.get('/parent', protect, async (req, res) => {
     }
 
     const childrenData = await Promise.all(children.rows.map(async (child) => {
-      const [attendance, exams, fees, notices] = await Promise.all([
-        pool.query(`
-          SELECT subject, class_type,
-            COUNT(*) FILTER (WHERE status='present') as present,
-            COUNT(*) as total,
-            ROUND(COUNT(*) FILTER (WHERE status='present') * 100.0 / NULLIF(COUNT(*),0),1) as percentage
-          FROM attendance WHERE student_id = $1 GROUP BY subject, class_type
-          ORDER BY class_type DESC, subject
-        `, [child.id]),
+      const [cohortAtt, exams, fees, notices] = await Promise.all([
+        getStudentCohortAttendance(child.id, child.semester),
         pool.query(`
           SELECT e.title, e.subject, e.exam_date, e.max_marks, er.marks_obtained
           FROM examinations e
@@ -243,7 +253,7 @@ router.get('/parent', protect, async (req, res) => {
           ORDER BY created_at DESC LIMIT 5
         `)
       ])
-      return { ...child, attendance: attendance.rows, exams: exams.rows, fees: fees.rows, notices: notices.rows }
+      return { ...child, attendance: cohortAtt.subjects, exams: exams.rows, fees: fees.rows, notices: notices.rows }
     }))
 
     res.json({ children: childrenData })
@@ -384,48 +394,680 @@ router.get('/director', protect, async (req, res) => {
   }
 })
 
-// ── Extra Attendance Request ──────────────────────────────────────────
-// Student submits request (max 15% of total classes)
-router.post('/student/attendance-request', protect, async (req, res) => {
-  const { from_date, to_date, no_of_classes, no_of_days, reason, proof_url } = req.body
-  if (!from_date || !to_date || !no_of_classes || !reason)
-    return res.status(400).json({ message: 'from_date, to_date, no_of_classes and reason are required' })
+// ── Student Attendance Summary, Calendar & History ─────────────────────
+router.get('/student/attendance/summary', protect, authorize('student'), async (req, res) => {
   try {
-    // 15% cap: based on total classes across all subjects
-    const totalRes = await pool.query(
-      `SELECT COUNT(*) as total FROM attendance WHERE student_id = $1`, [req.user.id]
-    )
-    const approvedRes = await pool.query(
-      `SELECT COALESCE(SUM(no_of_classes),0) as approved FROM attendance_requests
-       WHERE student_id = $1 AND status = 'approved'`, [req.user.id]
-    )
-    const total = parseInt(totalRes.rows[0].total) || 0
-    const alreadyApproved = parseInt(approvedRes.rows[0].approved) || 0
-    const cap = Math.floor(total * 0.15)
-    if (cap > 0 && (alreadyApproved + parseInt(no_of_classes)) > cap)
-      return res.status(400).json({ message: `Limit exceeded: max ${cap} extra classes allowed (15% of ${total} total classes). Already approved: ${alreadyApproved}` })
+    const sp = await getStudentProfile(req.user.id)
+    if (!sp) return res.status(404).json({ message: 'Profile not found' })
 
-    await pool.query(
-      `INSERT INTO attendance_requests (student_id, from_date, to_date, no_of_classes, no_of_days, reason, proof_url)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [req.user.id, from_date, to_date, no_of_classes, no_of_days || null, reason, proof_url || null]
-    )
-    res.json({ message: 'Request submitted successfully' })
-  } catch (err) {
-    console.error(err)
+    const rawSem = req.query.semester
+    const semester = rawSem !== undefined && rawSem !== ''
+      ? parseSemester(rawSem)
+      : sp.semester
+    if (!semester) {
+      return res.status(400).json({ message: 'Semester must be an integer between 1 and 8' })
+    }
+
+    const [cohortAttendance, adjItemsRes, allowance] = await Promise.all([
+      getStudentCohortAttendance(req.user.id, semester),
+      pool.query(
+        `SELECT aa.id, aa.request_id, aa.semester, aa.subject, aa.class_type,
+           aa.classes_added, aa.status, aa.approved_at,
+           u.name AS approved_by_name,
+           to_char(ar.from_date, 'YYYY-MM-DD') AS from_date,
+           to_char(ar.to_date, 'YYYY-MM-DD') AS to_date
+         FROM attendance_adjustments aa
+         JOIN attendance_requests ar ON ar.id = aa.request_id
+         LEFT JOIN users u ON u.id = aa.approved_by
+         WHERE aa.student_id = $1
+           AND aa.semester = $2
+           AND aa.status = 'approved'
+           AND ar.status = 'approved'
+         ORDER BY aa.approved_at DESC`,
+        [req.user.id, semester]
+      ),
+      getStudentRequestAllowance(req.user.id, semester),
+    ])
+
+    res.json({
+      semester,
+      current_semester: sp.semester,
+      available_semesters: cohortAttendance.available_semesters,
+      overall: cohortAttendance.overall,
+      theory: cohortAttendance.theory,
+      practical: cohortAttendance.practical,
+      subjects: cohortAttendance.subjects,
+      adjustments: {
+        total_approved_classes: cohortAttendance.overall.approved_adjustments,
+        items: adjItemsRes.rows,
+      },
+      request_allowance: allowance,
+    })
+  } catch {
     res.status(500).json({ message: 'Server error' })
   }
 })
 
-// Get student's own requests
-router.get('/student/attendance-requests', protect, async (req, res) => {
+router.get('/student/attendance/calendar', protect, authorize('student'), async (req, res) => {
   try {
+    const sp = await getStudentProfile(req.user.id)
+    if (!sp) return res.status(404).json({ message: 'Profile not found' })
+
+    const monthInput = req.query.month !== undefined && req.query.month !== ''
+      ? req.query.month
+      : getCurrentMonthIST()
+    const parsedMonth = parseYearMonth(monthInput)
+    if (!parsedMonth) {
+      return res.status(400).json({ message: 'month must be formatted as YYYY-MM' })
+    }
+
+    const rawSem = req.query.semester
+    const semester = rawSem !== undefined && rawSem !== ''
+      ? parseSemester(rawSem)
+      : sp.semester
+    if (!semester) {
+      return res.status(400).json({ message: 'Semester must be an integer between 1 and 8' })
+    }
+
+    const { monthStr, year, month } = parsedMonth
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const monthStart = `${monthStr}-01`
+    const monthEnd = `${monthStr}-${String(daysInMonth).padStart(2, '0')}`
+
+    const [attRes, ttRes, adjRes] = await Promise.all([
+      pool.query(
+        `SELECT id, to_char(date, 'YYYY-MM-DD') AS date, subject, class_type, status, semester
+         FROM attendance
+         WHERE student_id = $1
+           AND semester = $2
+           AND date >= $3::date
+           AND date <= $4::date
+         ORDER BY date ASC, class_type DESC, subject ASC`,
+        [req.user.id, semester, monthStart, monthEnd]
+      ),
+      pool.query(
+        `SELECT t.id, t.day, t.section, t.subject,
+           to_char(t.start_time, 'HH24:MI') AS start_time,
+           to_char(t.end_time, 'HH24:MI') AS end_time,
+           t.room, u.name AS teacher_name
+         FROM timetable t
+         LEFT JOIN users u ON u.id = t.teacher_id
+         WHERE t.department_id = $1
+           AND t.semester = $2
+           AND t.section IN ($3, $4, $5)
+         ORDER BY t.start_time`,
+        [sp.department_id, semester, sp.section, sp.section + '-B1', sp.section + '-B2']
+      ),
+      pool.query(
+        `SELECT aa.id, aa.request_id, aa.subject, aa.class_type, aa.classes_added,
+           aa.approved_at, u.name AS approved_by_name,
+           to_char(ar.from_date, 'YYYY-MM-DD') AS from_date,
+           to_char(ar.to_date, 'YYYY-MM-DD') AS to_date
+         FROM attendance_adjustments aa
+         JOIN attendance_requests ar ON ar.id = aa.request_id
+         LEFT JOIN users u ON u.id = aa.approved_by
+         WHERE aa.student_id = $1
+           AND aa.semester = $2
+           AND aa.status = 'approved'
+           AND ar.status = 'approved'
+           AND ar.from_date <= $4::date
+           AND ar.to_date >= $3::date
+         ORDER BY ar.from_date ASC, aa.id ASC`,
+        [req.user.id, semester, monthStart, monthEnd]
+      ),
+    ])
+
+    const days = {}
+    let presentTotal = 0
+    let absentTotal = 0
+    let leaveTotal = 0
+
+    for (const row of attRes.rows) {
+      if (!days[row.date]) {
+        days[row.date] = {
+          date: row.date,
+          present: 0,
+          absent: 0,
+          leave: 0,
+          total: 0,
+          records: [],
+        }
+      }
+      const d = days[row.date]
+      d.total += 1
+      if (row.status === 'present') {
+        d.present += 1
+        presentTotal += 1
+      } else if (row.status === 'absent') {
+        d.absent += 1
+        absentTotal += 1
+      } else if (row.status === 'leave') {
+        d.leave += 1
+        leaveTotal += 1
+      }
+      d.records.push({
+        id: row.id,
+        subject: row.subject,
+        class_type: row.class_type,
+        status: row.status,
+      })
+    }
+
+    const timetableByDay = {}
+    for (const row of ttRes.rows) {
+      if (!timetableByDay[row.day]) timetableByDay[row.day] = []
+      timetableByDay[row.day].push({
+        id: row.id,
+        subject: row.subject,
+        section: row.section,
+        start_time: row.start_time,
+        end_time: row.end_time,
+        room: row.room,
+        teacher_name: row.teacher_name,
+      })
+    }
+
+    res.json({
+      month: monthStr,
+      year,
+      month_number: month,
+      days_in_month: daysInMonth,
+      semester,
+      holidays_supported: false,
+      days,
+      month_totals: {
+        present: presentTotal,
+        absent: absentTotal,
+        leave: leaveTotal,
+        total: presentTotal + absentTotal + leaveTotal,
+      },
+      timetable_by_day: timetableByDay,
+      approved_adjustments: adjRes.rows,
+    })
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+router.get('/student/attendance/history', protect, authorize('student'), async (req, res) => {
+  try {
+    const sp = await getStudentProfile(req.user.id)
+    if (!sp) return res.status(404).json({ message: 'Profile not found' })
+
+    const { semester: semParam, subject, class_type, status, from_date, to_date, page, limit } = req.query
+
+    let semesterFilter = sp.semester
+    if (semParam !== undefined && semParam !== '') {
+      if (semParam === 'all') {
+        semesterFilter = null
+      } else {
+        semesterFilter = parseSemester(semParam)
+        if (!semesterFilter) {
+          return res.status(400).json({ message: 'Semester must be 1-8 or all' })
+        }
+      }
+    }
+
+    const conditions = ['student_id = $1']
+    const params = [req.user.id]
+
+    if (semesterFilter !== null) {
+      params.push(semesterFilter)
+      conditions.push(`semester = $${params.length}`)
+    }
+
+    if (subject !== undefined && subject !== '') {
+      if (typeof subject !== 'string' || !subject.trim() || subject.trim().length > 150) {
+        return res.status(400).json({ message: 'Invalid subject filter' })
+      }
+      params.push(subject.trim())
+      conditions.push(`subject = $${params.length}`)
+    }
+
+    if (class_type !== undefined && class_type !== '') {
+      const ct = parseClassType(class_type)
+      if (!ct) {
+        return res.status(400).json({ message: 'class_type must be theory or practical' })
+      }
+      params.push(ct)
+      conditions.push(`class_type = $${params.length}`)
+    }
+
+    if (status !== undefined && status !== '') {
+      const st = parseAttendanceStatus(status)
+      if (!st) {
+        return res.status(400).json({ message: 'status must be present, absent, or leave' })
+      }
+      params.push(st)
+      conditions.push(`status = $${params.length}`)
+    }
+
+    let fromDateStr = null
+    if (from_date !== undefined && from_date !== '') {
+      fromDateStr = parseISODate(from_date)
+      if (!fromDateStr) {
+        return res.status(400).json({ message: 'from_date must be YYYY-MM-DD' })
+      }
+      params.push(fromDateStr)
+      conditions.push(`date >= $${params.length}::date`)
+    }
+
+    let toDateStr = null
+    if (to_date !== undefined && to_date !== '') {
+      toDateStr = parseISODate(to_date)
+      if (!toDateStr) {
+        return res.status(400).json({ message: 'to_date must be YYYY-MM-DD' })
+      }
+      params.push(toDateStr)
+      conditions.push(`date <= $${params.length}::date`)
+    }
+
+    if (fromDateStr && toDateStr && fromDateStr > toDateStr) {
+      return res.status(400).json({ message: 'from_date cannot be after to_date' })
+    }
+
+    const pageNum = page !== undefined && page !== '' ? parsePositiveInt(page) : 1
+    if (!pageNum) return res.status(400).json({ message: 'page must be a positive integer' })
+
+    const limitNum = limit !== undefined && limit !== '' ? parsePositiveInt(limit) : 20
+    if (!limitNum || limitNum > 100) {
+      return res.status(400).json({ message: 'limit must be an integer between 1 and 100' })
+    }
+
+    const whereClause = conditions.join(' AND ')
+    const offset = (pageNum - 1) * limitNum
+
+    const countQuery = pool.query(
+      `SELECT COUNT(*)::int AS total FROM attendance WHERE ${whereClause}`,
+      params
+    )
+
+    const rowsParams = [...params, limitNum, offset]
+    const rowsQuery = pool.query(
+      `SELECT id, to_char(date, 'YYYY-MM-DD') AS date, subject, class_type, status, semester, section
+       FROM attendance
+       WHERE ${whereClause}
+       ORDER BY date DESC, class_type DESC, subject ASC
+       LIMIT $${rowsParams.length - 1} OFFSET $${rowsParams.length}`,
+      rowsParams
+    )
+
+    const monthlyQuery = pool.query(
+      `SELECT to_char(date, 'YYYY-MM') AS month,
+         COUNT(*) FILTER (WHERE status = 'present')::int AS raw_present,
+         COUNT(*) FILTER (WHERE status = 'absent')::int AS raw_absent,
+         COUNT(*) FILTER (WHERE status = 'leave')::int AS raw_leave,
+         COUNT(*)::int AS raw_total
+       FROM attendance
+       WHERE ${whereClause}
+       GROUP BY 1
+       ORDER BY 1 DESC`,
+      params
+    )
+
+    const adjConditions = ['aa.student_id = $1', "aa.status = 'approved'", "ar.status = 'approved'"]
+    const adjParams = [req.user.id]
+    if (semesterFilter !== null) {
+      adjParams.push(semesterFilter)
+      adjConditions.push(`aa.semester = $${adjParams.length}`)
+    }
+    const adjQuery = pool.query(
+      `SELECT aa.id, aa.request_id, aa.semester, aa.subject, aa.class_type,
+         aa.classes_added, aa.approved_at, u.name AS approved_by_name,
+         to_char(ar.from_date, 'YYYY-MM-DD') AS from_date,
+         to_char(ar.to_date, 'YYYY-MM-DD') AS to_date
+       FROM attendance_adjustments aa
+       JOIN attendance_requests ar ON ar.id = aa.request_id
+       LEFT JOIN users u ON u.id = aa.approved_by
+       WHERE ${adjConditions.join(' AND ')}
+       ORDER BY aa.approved_at DESC`,
+      adjParams
+    )
+
+    const [countRes, rowsRes, monthlyRes, adjRes] = await Promise.all([
+      countQuery,
+      rowsQuery,
+      monthlyQuery,
+      adjQuery,
+    ])
+
+    const totalRecords = countRes.rows[0]?.total || 0
+    const totalPages = Math.max(1, Math.ceil(totalRecords / limitNum))
+
+    const monthlySummary = monthlyRes.rows.map(m => {
+      const calc = calculateMetrics({
+        rawPresent: m.raw_present,
+        rawAbsent: m.raw_absent,
+        rawLeave: m.raw_leave,
+        rawTotal: m.raw_total,
+        approvedAdjustments: 0,
+      })
+      return {
+        month: m.month,
+        ...calc,
+      }
+    })
+
+    res.json({
+      semester: semesterFilter ?? 'all',
+      current_semester: sp.semester,
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total_records: totalRecords,
+        total_pages: totalPages,
+      },
+      records: rowsRes.rows,
+      monthly_summary: monthlySummary,
+      approved_adjustments: adjRes.rows,
+    })
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// ── Extra Attendance Request ──────────────────────────────────────────
+router.get('/student/attendance-requests/allowance', protect, authorize('student'), async (req, res) => {
+  try {
+    const sp = await getStudentProfile(req.user.id)
+    if (!sp) return res.status(404).json({ message: 'Profile not found' })
+    const rawSem = req.query.semester
+    const semester = rawSem !== undefined && rawSem !== '' ? parseSemester(rawSem) : sp.semester
+    if (!semester) return res.status(400).json({ message: 'Semester must be 1-8' })
+
+    const allowance = await getStudentRequestAllowance(req.user.id, semester)
+    res.json(allowance)
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// Student submits request (max 15% of total classes across pending + approved)
+router.post('/student/attendance-request', protect, authorize('student'), async (req, res) => {
+  const { from_date, to_date, no_of_classes, no_of_days, subject, class_type, semester, reason, proof_url } = req.body || {}
+
+  const fromDateStr = parseISODate(from_date)
+  const toDateStr = parseISODate(to_date)
+  const classesCount = parsePositiveInt(no_of_classes)
+  const daysCount = no_of_days === undefined || no_of_days === null || no_of_days === ''
+    ? null
+    : parsePositiveInt(no_of_days)
+  const subj = typeof subject === 'string' ? subject.trim() : ''
+  const cType = parseClassType(class_type)
+  const reasonStr = typeof reason === 'string' ? reason.trim() : ''
+  const proofStr = typeof proof_url === 'string' ? proof_url.trim() : ''
+
+  if (!fromDateStr || !toDateStr) {
+    return res.status(400).json({ message: 'Valid from_date and to_date (YYYY-MM-DD) are required' })
+  }
+  if (fromDateStr > toDateStr) {
+    return res.status(400).json({ message: 'from_date cannot be after to_date' })
+  }
+  const todayStr = getTodayIST()
+  if (fromDateStr > todayStr || toDateStr > todayStr) {
+    return res.status(400).json({ message: 'Future dates are not allowed for extra attendance requests' })
+  }
+  if (!classesCount) {
+    return res.status(400).json({ message: 'no_of_classes must be a positive integer' })
+  }
+  if (no_of_days !== undefined && no_of_days !== null && no_of_days !== '' && !daysCount) {
+    return res.status(400).json({ message: 'no_of_days must be a positive integer' })
+  }
+  if (!subj || subj.length > 150) {
+    return res.status(400).json({ message: 'A valid subject (1-150 characters) is required' })
+  }
+  if (!cType) {
+    return res.status(400).json({ message: 'class_type must be theory or practical' })
+  }
+  if (!reasonStr || reasonStr.length > 1000) {
+    return res.status(400).json({ message: 'Reason is required (max 1000 characters)' })
+  }
+  if (proofStr && !isValidHttpUrl(proofStr)) {
+    return res.status(400).json({ message: 'proof_url must be a valid http or https URL' })
+  }
+
+  const client = await pool.connect()
+  try {
+    const sp = await getStudentProfile(req.user.id, client)
+    if (!sp) return res.status(404).json({ message: 'Profile not found' })
+
+    const targetSemester = semester !== undefined && semester !== null && semester !== ''
+      ? parseSemester(semester)
+      : sp.semester
+    if (!targetSemester) {
+      return res.status(400).json({ message: 'semester must be an integer between 1 and 8' })
+    }
+    if (targetSemester !== sp.semester) {
+      return res.status(400).json({ message: `Requests can only be submitted for your current semester (Sem ${sp.semester})` })
+    }
+
+    const cohortSubjects = await client.query(
+      `SELECT DISTINCT subject FROM (
+         SELECT subject FROM timetable WHERE department_id = $1 AND semester = $2 AND SPLIT_PART(section, '-', 1) = $3
+         UNION
+         SELECT subject FROM attendance WHERE student_id = $4 AND semester = $2
+       ) s`,
+      [sp.department_id, targetSemester, sp.section, req.user.id]
+    )
+    if (cohortSubjects.rows.length > 0 && !cohortSubjects.rows.some(r => r.subject === subj)) {
+      return res.status(400).json({ message: 'Subject does not belong to your current cohort timetable or attendance' })
+    }
+
+    await client.query('BEGIN')
+    await client.query('SELECT pg_advisory_xact_lock(77001, $1)', [req.user.id])
+
+    const allowance = await getStudentRequestAllowance(req.user.id, targetSemester, client)
+    if (allowance.committed_classes + classesCount > allowance.max_allowed) {
+      await client.query('ROLLBACK')
+      return res.status(400).json({
+        message: `Limit exceeded: max ${allowance.max_allowed} extra classes allowed (15% of ${allowance.total_classes} total classes). Approved: ${allowance.approved_classes}, Pending: ${allowance.pending_classes}, Remaining: ${allowance.remaining_classes}`,
+        allowance,
+      })
+    }
+
+    const insertRes = await client.query(
+      `INSERT INTO attendance_requests
+         (student_id, from_date, to_date, no_of_classes, no_of_days, subject, class_type, semester, reason, proof_url, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')
+       RETURNING id, student_id,
+         to_char(from_date, 'YYYY-MM-DD') AS from_date,
+         to_char(to_date, 'YYYY-MM-DD') AS to_date,
+         no_of_classes, no_of_days, subject, class_type, semester, reason, proof_url, status, created_at`,
+      [req.user.id, fromDateStr, toDateStr, classesCount, daysCount, subj, cType, targetSemester, reasonStr, proofStr || null]
+    )
+
+    const updatedAllowance = await getStudentRequestAllowance(req.user.id, targetSemester, client)
+    await client.query('COMMIT')
+
+    res.status(201).json({
+      message: 'Request submitted successfully',
+      request: insertRes.rows[0],
+      allowance: updatedAllowance,
+    })
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  } finally {
+    client.release()
+  }
+})
+
+// Get student's own requests
+router.get('/student/attendance-requests', protect, authorize('student'), async (req, res) => {
+  try {
+    const sp = await getStudentProfile(req.user.id)
+    if (!sp) return res.status(404).json({ message: 'Profile not found' })
+
+    const conditions = ['ar.student_id = $1']
+    const params = [req.user.id]
+
+    if (req.query.status !== undefined && req.query.status !== '') {
+      const st = String(req.query.status).trim().toLowerCase()
+      if (!VALID_REQUEST_STATUSES.includes(st)) {
+        return res.status(400).json({ message: `status must be one of: ${VALID_REQUEST_STATUSES.join(', ')}` })
+      }
+      params.push(st)
+      conditions.push(`ar.status = $${params.length}`)
+    }
+
+    let semForAllowance = sp.semester
+    if (req.query.semester !== undefined && req.query.semester !== '') {
+      if (req.query.semester !== 'all') {
+        const sem = parseSemester(req.query.semester)
+        if (!sem) return res.status(400).json({ message: 'semester must be 1-8 or all' })
+        semForAllowance = sem
+        params.push(sem)
+        conditions.push(`ar.semester = $${params.length}`)
+      }
+    }
+
     const result = await pool.query(
-      `SELECT ar.*, u.name as reviewed_by_name
+      `SELECT ar.id, ar.student_id,
+         to_char(ar.from_date, 'YYYY-MM-DD') AS from_date,
+         to_char(ar.to_date, 'YYYY-MM-DD') AS to_date,
+         ar.no_of_classes, ar.no_of_days, ar.subject, ar.class_type, ar.semester,
+         ar.reason, ar.proof_url, ar.status, ar.reviewed_by, ar.reviewed_at,
+         ar.withdrawn_at, ar.created_at,
+         u.name AS reviewed_by_name,
+         aa.id AS adjustment_id, aa.classes_added AS adjusted_classes
        FROM attendance_requests ar
        LEFT JOIN users u ON u.id = ar.reviewed_by
-       WHERE ar.student_id = $1 ORDER BY ar.created_at DESC`,
-      [req.user.id]
+       LEFT JOIN attendance_adjustments aa ON aa.request_id = ar.id AND aa.status = 'approved'
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY ar.created_at DESC, ar.id DESC`,
+      params
+    )
+
+    if (req.query.include_meta === 'true') {
+      const allowance = await getStudentRequestAllowance(req.user.id, semForAllowance)
+      return res.json({ requests: result.rows, allowance })
+    }
+    res.json(result.rows)
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// Student withdraws their own pending request
+router.patch('/student/attendance-requests/:id/withdraw', protect, authorize('student'), async (req, res) => {
+  const reqId = parsePositiveInt(req.params.id)
+  if (!reqId) return res.status(400).json({ message: 'Invalid request ID' })
+
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const found = await client.query(
+      `SELECT id, student_id, status, subject, class_type, no_of_classes,
+         to_char(from_date, 'YYYY-MM-DD') AS from_date,
+         to_char(to_date, 'YYYY-MM-DD') AS to_date
+       FROM attendance_requests
+       WHERE id = $1
+       FOR UPDATE`,
+      [reqId]
+    )
+    if (!found.rows.length) {
+      await client.query('ROLLBACK')
+      return res.status(404).json({ message: 'Request not found' })
+    }
+
+    const r = found.rows[0]
+    if (r.student_id !== req.user.id) {
+      await client.query('ROLLBACK')
+      return res.status(403).json({ message: 'Not authorized to withdraw this request' })
+    }
+    if (r.status !== 'pending') {
+      await client.query('ROLLBACK')
+      return res.status(409).json({ message: `Cannot withdraw a request that is already ${r.status}` })
+    }
+
+    const updated = await client.query(
+      `UPDATE attendance_requests
+       SET status = 'withdrawn', withdrawn_at = NOW()
+       WHERE id = $1
+       RETURNING id, status, withdrawn_at`,
+      [reqId]
+    )
+    await client.query('COMMIT')
+
+    await notifyAttendanceRequestWithdrawn({
+      studentId: req.user.id,
+      requestId: r.id,
+      subject: r.subject,
+      classType: r.class_type,
+      noOfClasses: r.no_of_classes,
+      fromDate: r.from_date,
+      toDate: r.to_date,
+    })
+
+    res.json({ message: 'Request withdrawn', request: updated.rows[0] })
+  } catch {
+    await client.query('ROLLBACK').catch(() => {})
+    res.status(500).json({ message: 'Server error' })
+  } finally {
+    client.release()
+  }
+})
+
+// Staff view authorized extra attendance requests
+router.get('/attendance-requests', protect, authorize(...STAFF_ATTENDANCE_ROLES), async (req, res) => {
+  try {
+    const conditions = []
+    const params = []
+
+    if (req.query.status !== undefined && req.query.status !== '') {
+      const st = String(req.query.status).trim().toLowerCase()
+      if (!VALID_REQUEST_STATUSES.includes(st)) {
+        return res.status(400).json({ message: `status must be one of: ${VALID_REQUEST_STATUSES.join(', ')}` })
+      }
+      params.push(st)
+      conditions.push(`ar.status = $${params.length}`)
+    }
+
+    if (req.query.semester !== undefined && req.query.semester !== '') {
+      const sem = parseSemester(req.query.semester)
+      if (!sem) return res.status(400).json({ message: 'semester must be 1-8' })
+      params.push(sem)
+      conditions.push(`ar.semester = $${params.length}`)
+    }
+
+    if (req.user.role === 'teacher') {
+      params.push(req.user.id)
+      conditions.push(`EXISTS (
+        SELECT 1 FROM timetable t
+        WHERE t.teacher_id = $${params.length}
+          AND t.department_id = sp.department_id
+          AND t.semester = ar.semester
+          AND SPLIT_PART(t.section, '-', 1) = sp.section
+          AND t.subject = ar.subject
+      )`)
+    } else if (req.user.role === 'hod') {
+      const tp = await pool.query(`SELECT department_id FROM teacher_profiles WHERE user_id = $1`, [req.user.id])
+      if (!tp.rows.length) return res.json([])
+      params.push(tp.rows[0].department_id)
+      conditions.push(`sp.department_id = $${params.length}`)
+    }
+
+    const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+    const result = await pool.query(
+      `SELECT ar.id, ar.student_id, u.name AS student_name, sp.roll_number,
+         sp.department_id, d.code AS dept_code, sp.section,
+         to_char(ar.from_date, 'YYYY-MM-DD') AS from_date,
+         to_char(ar.to_date, 'YYYY-MM-DD') AS to_date,
+         ar.no_of_classes, ar.no_of_days, ar.subject, ar.class_type, ar.semester,
+         ar.reason, ar.proof_url, ar.status, ar.reviewed_by, ar.reviewed_at,
+         ar.withdrawn_at, ar.created_at,
+         rev.name AS reviewed_by_name,
+         aa.id AS adjustment_id, aa.classes_added AS adjusted_classes
+       FROM attendance_requests ar
+       JOIN users u ON u.id = ar.student_id
+       JOIN student_profiles sp ON sp.user_id = ar.student_id
+       JOIN departments d ON d.id = sp.department_id
+       LEFT JOIN users rev ON rev.id = ar.reviewed_by
+       LEFT JOIN attendance_adjustments aa ON aa.request_id = ar.id AND aa.status = 'approved'
+       ${whereClause}
+       ORDER BY ar.created_at DESC, ar.id DESC`,
+      params
     )
     res.json(result.rows)
   } catch {
@@ -433,42 +1075,111 @@ router.get('/student/attendance-requests', protect, async (req, res) => {
   }
 })
 
-// HOD/Teacher approves or rejects — on approve, insert present in attendance
-router.patch('/attendance-request/:id', protect, async (req, res) => {
-  const { status } = req.body // 'approved' or 'rejected'
-  if (!['approved', 'rejected'].includes(status))
-    return res.status(400).json({ message: 'Invalid status' })
+// Staff (Teacher/HOD/Admin) approves or rejects — atomic adjustment creation without altering raw attendance
+router.patch('/attendance-request/:id', protect, authorize(...STAFF_ATTENDANCE_ROLES), async (req, res) => {
+  const reqId = parsePositiveInt(req.params.id)
+  if (!reqId) return res.status(400).json({ message: 'Invalid request ID' })
+
+  const { status } = req.body || {}
+  if (!['approved', 'rejected'].includes(status)) {
+    return res.status(400).json({ message: 'Invalid status: must be approved or rejected' })
+  }
+
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
     const reqRes = await client.query(
-      `UPDATE attendance_requests SET status=$1, reviewed_by=$2, reviewed_at=NOW()
-       WHERE id=$3 RETURNING *`,
-      [status, req.user.id, req.params.id]
+      `SELECT ar.*, sp.department_id, sp.section,
+         to_char(ar.from_date, 'YYYY-MM-DD') AS from_date_str,
+         to_char(ar.to_date, 'YYYY-MM-DD') AS to_date_str
+       FROM attendance_requests ar
+       JOIN student_profiles sp ON sp.user_id = ar.student_id
+       WHERE ar.id = $1
+       FOR UPDATE OF ar`,
+      [reqId]
     )
-    if (!reqRes.rows.length) return res.status(404).json({ message: 'Request not found' })
+    if (!reqRes.rows.length) {
+      await client.query('ROLLBACK')
+      return res.status(404).json({ message: 'Request not found' })
+    }
+
     const r = reqRes.rows[0]
 
-    if (status === 'approved') {
-      // Get student profile for dept/semester/section
-      const sp = await client.query(
-        `SELECT sp.department_id, sp.semester, sp.section FROM student_profiles sp WHERE sp.user_id=$1`,
-        [r.student_id]
-      )
-      if (sp.rows.length) {
-        const { department_id, semester, section } = sp.rows[0]
-        await client.query(
-          `INSERT INTO attendance (student_id, department_id, semester, section, subject, date, status, marked_by)
-           VALUES ($1,$2,$3,$4,$5,$6,'present',$7)
-           ON CONFLICT (student_id, subject, date) DO UPDATE SET status='present'`,
-          [r.student_id, department_id, semester, section, r.subject, r.date, req.user.id]
-        )
-      }
+    const authorized = await isStaffAuthorizedForCohort(
+      req.user,
+      {
+        departmentId: r.department_id,
+        semester: r.semester,
+        section: r.section,
+        subject: r.subject,
+        requireSubject: true,
+      },
+      client
+    )
+    if (!authorized) {
+      await client.query('ROLLBACK')
+      return res.status(403).json({ message: 'Not authorized to review this attendance request' })
     }
+
+    if (r.status !== 'pending') {
+      await client.query('ROLLBACK')
+      return res.status(409).json({ message: `Request has already been ${r.status}` })
+    }
+
+    if (!r.subject || !['theory', 'practical'].includes(r.class_type) || !r.semester || !(r.no_of_classes > 0)) {
+      await client.query('ROLLBACK')
+      return res.status(400).json({ message: 'Request contains invalid adjustment metadata' })
+    }
+
+    let adjustment = null
+    if (status === 'approved') {
+      const existingAdj = await client.query(
+        `SELECT id FROM attendance_adjustments WHERE request_id = $1`,
+        [r.id]
+      )
+      if (existingAdj.rows.length) {
+        await client.query('ROLLBACK')
+        return res.status(409).json({ message: 'Adjustment already applied for this request' })
+      }
+
+      const adjRes = await client.query(
+        `INSERT INTO attendance_adjustments
+           (request_id, student_id, department_id, semester, subject, class_type, classes_added, status, approved_by, approved_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'approved', $8, NOW())
+         RETURNING id, request_id, student_id, department_id, semester, subject, class_type, classes_added, status, approved_by, approved_at`,
+        [r.id, r.student_id, r.department_id, r.semester, r.subject, r.class_type, r.no_of_classes, req.user.id]
+      )
+      adjustment = adjRes.rows[0]
+    }
+
+    const updatedReq = await client.query(
+      `UPDATE attendance_requests
+       SET status = $1, reviewed_by = $2, reviewed_at = NOW()
+       WHERE id = $3
+       RETURNING id, status, reviewed_by, reviewed_at`,
+      [status, req.user.id, r.id]
+    )
+
     await client.query('COMMIT')
-    res.json({ message: `Request ${status}` })
+
+    await notifyAttendanceRequestReviewed({
+      studentId: r.student_id,
+      requestId: r.id,
+      status,
+      subject: r.subject,
+      classType: r.class_type,
+      noOfClasses: r.no_of_classes,
+      fromDate: r.from_date_str,
+      toDate: r.to_date_str,
+    })
+
+    res.json({
+      message: `Request ${status}`,
+      request: updatedReq.rows[0],
+      adjustment,
+    })
   } catch (err) {
-    await client.query('ROLLBACK')
+    await client.query('ROLLBACK').catch(() => {})
     console.error(err)
     res.status(500).json({ message: 'Server error' })
   } finally {
