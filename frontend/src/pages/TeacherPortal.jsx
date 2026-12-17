@@ -1,13 +1,15 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { Users, ClipboardList, Calendar, Bell, CheckCircle, XCircle, Clock, Save } from 'lucide-react'
+import { Users, ClipboardList, Calendar, Bell, CheckCircle, XCircle, Clock, Save, BookOpen } from 'lucide-react'
+import TeacherAssignmentsTab from '../components/assignments/TeacherAssignmentsTab'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 const tabs = [
   { key: 'dashboard', label: 'Dashboard', icon: Users },
   { key: 'attendance', label: 'Mark Attendance', icon: ClipboardList },
+  { key: 'assignments', label: 'Assignments', icon: BookOpen },
   { key: 'timetable', label: 'My Timetable', icon: Calendar },
   { key: 'notices', label: 'Notices', icon: Bell },
 ]
@@ -189,6 +191,8 @@ export default function TeacherPortal() {
             </div>
           </>
         )}
+
+        {tab === 'assignments' && <TeacherAssignmentsTab />}
 
         {tab === 'timetable' && (
           <>

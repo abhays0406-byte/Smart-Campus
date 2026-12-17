@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { BarChart2, Users, GraduationCap, FileText, Bell, AlertTriangle } from 'lucide-react'
+import { BarChart2, Users, GraduationCap, FileText, Bell, AlertTriangle, BookOpen } from 'lucide-react'
+import TeacherAssignmentsTab from '../components/assignments/TeacherAssignmentsTab'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 
 const tabs = [
@@ -11,6 +12,7 @@ const tabs = [
   { key: 'attendance', label: 'Attendance', icon: BarChart2 },
   { key: 'lowattendance', label: 'Low Attendance', icon: AlertTriangle },
   { key: 'exams', label: 'Examinations', icon: FileText },
+  { key: 'assignments', label: 'Assignments', icon: BookOpen },
   { key: 'notices', label: 'Notices', icon: Bell },
 ]
 
@@ -359,6 +361,8 @@ export default function HODPortal() {
               </div>
             </>
           )}
+
+          {tab === 'assignments' && <TeacherAssignmentsTab />}
 
           {/* NOTICES */}
           {tab === 'notices' && (
