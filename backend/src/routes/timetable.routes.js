@@ -146,7 +146,7 @@ function sectionsConflict(secA, secB) {
   return a === baseA || b === baseB
 }
 
-async function detectTimetableConflict(candidate, excludeId = null) {
+async function detectTimetableConflict(candidate, excludeId = null, db = pool) {
   const startNorm = normalizeTime(candidate.start_time)
   const endNorm = normalizeTime(candidate.end_time)
 
@@ -157,7 +157,7 @@ async function detectTimetableConflict(candidate, excludeId = null) {
     excludeSql = ` AND t.id <> $${params.length}`
   }
 
-  const overlapRes = await pool.query(
+  const overlapRes = await db.query(
     `SELECT t.*, u.name AS teacher_name
      FROM timetable t
      LEFT JOIN users u ON u.id = t.teacher_id
@@ -488,27 +488,40 @@ router.post('/reminders/notify', protect, authorize('student', 'teacher', 'hod')
     const title = `Upcoming Class: ${c.subject}`
     const message = `${c.subject} (${c.section}) starts at ${startHHMM} in ${c.room || 'TBA'}${c.teacher_name ? ` with ${c.teacher_name}` : ''}.`
 
-    const existing = await pool.query(
-      `SELECT id FROM notifications
-       WHERE user_id = $1
-         AND title = $2
-         AND message = $3
-         AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date
-       LIMIT 1`,
-      [req.user.id, title, message]
-    )
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`tt_reminder:${req.user.id}`])
 
-    if (existing.rows.length > 0) {
-      return res.json({ notified: false, duplicate: true, reason: 'Reminder already sent for this class today' })
+      const existing = await client.query(
+        `SELECT id FROM notifications
+         WHERE user_id = $1
+           AND title = $2
+           AND message = $3
+           AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+         LIMIT 1`,
+        [req.user.id, title, message]
+      )
+
+      if (existing.rows.length > 0) {
+        await client.query('ROLLBACK')
+        return res.json({ notified: false, duplicate: true, reason: 'Reminder already sent for this class today' })
+      }
+
+      const ins = await client.query(
+        `INSERT INTO notifications (user_id, title, message, type)
+         VALUES ($1, $2, $3, 'info')
+         RETURNING *`,
+        [req.user.id, title, message]
+      )
+      await client.query('COMMIT')
+      res.status(201).json({ notified: true, notification: ins.rows[0] })
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw txErr
+    } finally {
+      client.release()
     }
-
-    const ins = await pool.query(
-      `INSERT INTO notifications (user_id, title, message, type)
-       VALUES ($1, $2, $3, 'info')
-       RETURNING *`,
-      [req.user.id, title, message]
-    )
-    res.status(201).json({ notified: true, notification: ins.rows[0] })
   } catch (err) {
     console.error('POST /timetable/reminders/notify error:', err.message)
     res.status(500).json({ message: 'Server error' })
@@ -662,31 +675,44 @@ router.post('/', protect, authorize('super_admin', 'college_admin', 'hod'), asyn
       return res.status(400).json({ message: 'Selected teacher_id is not a valid faculty member' })
     }
 
-    const conflict = await detectTimetableConflict(data)
-    if (conflict) {
-      return res.status(409).json({
-        message: conflict.message,
-        conflict_type: conflict.type,
-      })
-    }
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`timetable:${data.day}`])
 
-    const result = await pool.query(
-      `INSERT INTO timetable (department_id, semester, section, day, start_time, end_time, subject, teacher_id, room)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING *`,
-      [
-        data.department_id,
-        data.semester,
-        data.section,
-        data.day,
-        data.start_time,
-        data.end_time,
-        data.subject,
-        data.teacher_id,
-        data.room,
-      ]
-    )
-    res.status(201).json(decorateRow(result.rows[0]))
+      const conflict = await detectTimetableConflict(data, null, client)
+      if (conflict) {
+        await client.query('ROLLBACK')
+        return res.status(409).json({
+          message: conflict.message,
+          conflict_type: conflict.type,
+        })
+      }
+
+      const result = await client.query(
+        `INSERT INTO timetable (department_id, semester, section, day, start_time, end_time, subject, teacher_id, room)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING *`,
+        [
+          data.department_id,
+          data.semester,
+          data.section,
+          data.day,
+          data.start_time,
+          data.end_time,
+          data.subject,
+          data.teacher_id,
+          data.room,
+        ]
+      )
+      await client.query('COMMIT')
+      res.status(201).json(decorateRow(result.rows[0]))
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw txErr
+    } finally {
+      client.release()
+    }
   } catch (err) {
     console.error('POST /timetable error:', err.message)
     res.status(500).json({ message: 'Server error' })
@@ -747,42 +773,57 @@ router.patch('/:id', protect, authorize('super_admin', 'college_admin', 'hod'), 
       }
     }
 
-    const conflict = await detectTimetableConflict(merged, id)
-    if (conflict) {
-      return res.status(409).json({
-        message: conflict.message,
-        conflict_type: conflict.type,
-      })
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      const lockDays = [...new Set([existing.day, merged.day])].sort()
+      for (const d of lockDays) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`timetable:${d}`])
+      }
+
+      const conflict = await detectTimetableConflict(merged, id, client)
+      if (conflict) {
+        await client.query('ROLLBACK')
+        return res.status(409).json({
+          message: conflict.message,
+          conflict_type: conflict.type,
+        })
+      }
+
+      const updated = await client.query(
+        `UPDATE timetable
+         SET department_id = $1,
+             semester = $2,
+             section = $3,
+             day = $4,
+             start_time = $5,
+             end_time = $6,
+             subject = $7,
+             teacher_id = $8,
+             room = $9
+         WHERE id = $10
+         RETURNING *`,
+        [
+          merged.department_id,
+          merged.semester,
+          merged.section,
+          merged.day,
+          merged.start_time,
+          merged.end_time,
+          merged.subject,
+          merged.teacher_id,
+          merged.room,
+          id,
+        ]
+      )
+      await client.query('COMMIT')
+      res.json(decorateRow(updated.rows[0]))
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw txErr
+    } finally {
+      client.release()
     }
-
-    const updated = await pool.query(
-      `UPDATE timetable
-       SET department_id = $1,
-           semester = $2,
-           section = $3,
-           day = $4,
-           start_time = $5,
-           end_time = $6,
-           subject = $7,
-           teacher_id = $8,
-           room = $9
-       WHERE id = $10
-       RETURNING *`,
-      [
-        merged.department_id,
-        merged.semester,
-        merged.section,
-        merged.day,
-        merged.start_time,
-        merged.end_time,
-        merged.subject,
-        merged.teacher_id,
-        merged.room,
-        id,
-      ]
-    )
-
-    res.json(decorateRow(updated.rows[0]))
   } catch (err) {
     console.error('PATCH /timetable/:id error:', err.message)
     res.status(500).json({ message: 'Server error' })
