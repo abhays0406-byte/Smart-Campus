@@ -3,10 +3,17 @@ const router = express.Router()
 const pool = require('../config/db')
 const protect = require('../middleware/auth.middleware')
 const { authorize } = require('../middleware/auth.middleware')
+const {
+  MAX_ATTACHMENTS,
+  validateUploadedFiles,
+  uploadFilesMiddleware,
+  buildContentDisposition,
+} = require('../utils/fileValidation')
 
 const TEACHING_ROLES = ['teacher', 'hod']
 const OVERSIGHT_ROLES = ['super_admin', 'college_admin', 'director', 'dean', 'hod']
 const VALID_STATUSES = ['draft', 'published', 'closed']
+const STUDENT_FILTERS = ['all', 'pending', 'submitted', 'overdue', 'completed']
 const MAX_INT32 = 2147483647
 
 // Strictly parse positive 32-bit integer IDs (rejects arrays, floats, overflows, non-digits).
@@ -38,6 +45,13 @@ function parseBaseSection(val) {
   if (!s || s.length > 20) return null
   if (!/^[A-Za-z0-9]+$/.test(s)) return null
   return s
+}
+
+function computeStudentStatus(latestStatus, hasSubmission, isOverdue) {
+  if (hasSubmission && latestStatus === 'evaluated') return 'completed'
+  if (hasSubmission) return 'submitted'
+  if (isOverdue) return 'overdue'
+  return 'pending'
 }
 
 async function isTeacherAuthorizedForCohort(userId, departmentId, semester, section, subject) {
@@ -152,6 +166,11 @@ router.get('/teacher', protect, authorize(...TEACHING_ROLES), async (req, res) =
          a.allow_late, a.allow_resubmission, a.status, a.created_at, a.updated_at,
          (
            SELECT COUNT(*)::int
+           FROM assignment_attachments aa
+           WHERE aa.assignment_id = a.id
+         ) AS attachment_count,
+         (
+           SELECT COUNT(*)::int
            FROM student_profiles sp
            WHERE sp.department_id = a.department_id
              AND sp.semester = a.semester
@@ -258,7 +277,279 @@ router.get('/overview', protect, authorize(...OVERSIGHT_ROLES), async (req, res)
   }
 })
 
-// 4. POST create assignment (teacher / HOD for taught timetable subjects/cohorts only).
+// 4. GET published assignments for the authenticated student's cohort.
+router.get('/student', protect, authorize('student'), async (req, res) => {
+  const filterParam = req.query.filter === undefined || req.query.filter === '' ? 'all' : req.query.filter
+  if (typeof filterParam !== 'string' || !STUDENT_FILTERS.includes(filterParam)) {
+    return res.status(400).json({ message: `Filter must be one of: ${STUDENT_FILTERS.join(', ')}` })
+  }
+
+  try {
+    const spRes = await pool.query(
+      'SELECT department_id, semester, section FROM student_profiles WHERE user_id = $1',
+      [req.user.id]
+    )
+    if (!spRes.rows.length) {
+      return res.status(404).json({ message: 'Student profile not found' })
+    }
+    const sp = spRes.rows[0]
+
+    const result = await pool.query(
+      `SELECT
+         a.id, a.department_id, d.name AS department, d.code AS dept_code,
+         a.semester, a.section, a.subject, a.subject_code,
+         a.title, a.description, a.due_at, a.max_marks,
+         a.allow_late, a.allow_resubmission, a.created_at,
+         u.name AS teacher_name,
+         (NOW() > a.due_at) AS is_overdue,
+         (
+           SELECT COUNT(*)::int
+           FROM assignment_attachments aa
+           WHERE aa.assignment_id = a.id
+         ) AS attachment_count,
+         latest.id AS latest_submission_id,
+         latest.status AS latest_status,
+         latest.attempt_number AS latest_attempt_number,
+         latest.submitted_at AS latest_submitted_at,
+         latest.is_late AS latest_is_late,
+         latest.marks_obtained AS latest_marks_obtained,
+         latest.feedback AS latest_feedback,
+         latest.evaluated_at AS latest_evaluated_at
+       FROM assignments a
+       JOIN departments d ON d.id = a.department_id
+       LEFT JOIN users u ON u.id = a.teacher_id
+       LEFT JOIN LATERAL (
+         SELECT s.id, s.status, s.attempt_number, s.submitted_at, s.is_late,
+                s.marks_obtained, s.feedback, s.evaluated_at
+         FROM assignment_submissions s
+         WHERE s.assignment_id = a.id AND s.student_id = $4
+         ORDER BY s.attempt_number DESC, s.submitted_at DESC
+         LIMIT 1
+       ) latest ON true
+       WHERE a.status = 'published'
+         AND a.department_id = $1
+         AND a.semester = $2
+         AND a.section = $3
+       ORDER BY a.due_at ASC, a.id ASC`,
+      [sp.department_id, sp.semester, sp.section, req.user.id]
+    )
+
+    const mapped = result.rows.map(row => {
+      const hasSubmission = row.latest_submission_id !== null
+      const submissionStatus = computeStudentStatus(row.latest_status, hasSubmission, row.is_overdue)
+      return {
+        ...row,
+        submission_status: submissionStatus,
+        latest_attempt_number: row.latest_attempt_number ?? null,
+      }
+    })
+
+    const filtered = filterParam === 'all'
+      ? mapped
+      : mapped.filter(r => r.submission_status === filterParam)
+
+    res.json(filtered)
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// 5. GET assignment details + attachment metadata + full attempt history for student.
+router.get('/student/:id', protect, authorize('student'), async (req, res) => {
+  const assignmentId = parsePositiveInt(req.params.id)
+  if (!assignmentId) {
+    return res.status(400).json({ message: 'Invalid assignment id' })
+  }
+
+  try {
+    const spRes = await pool.query(
+      'SELECT department_id, semester, section FROM student_profiles WHERE user_id = $1',
+      [req.user.id]
+    )
+    if (!spRes.rows.length) {
+      return res.status(404).json({ message: 'Student profile not found' })
+    }
+    const sp = spRes.rows[0]
+
+    const aRes = await pool.query(
+      `SELECT
+         a.id, a.department_id, d.name AS department, d.code AS dept_code,
+         a.semester, a.section, a.subject, a.subject_code,
+         a.title, a.description, a.due_at, a.max_marks,
+         a.allow_late, a.allow_resubmission, a.status, a.created_at, a.updated_at,
+         u.name AS teacher_name,
+         (NOW() > a.due_at) AS is_overdue
+       FROM assignments a
+       JOIN departments d ON d.id = a.department_id
+       LEFT JOIN users u ON u.id = a.teacher_id
+       WHERE a.id = $1`,
+      [assignmentId]
+    )
+    if (!aRes.rows.length || aRes.rows[0].status !== 'published') {
+      return res.status(404).json({ message: 'Assignment not found' })
+    }
+
+    const assignment = aRes.rows[0]
+    if (
+      assignment.department_id !== sp.department_id ||
+      assignment.semester !== sp.semester ||
+      assignment.section !== sp.section
+    ) {
+      return res.status(403).json({ message: 'Forbidden: assignment is not accessible to your class' })
+    }
+
+    const [attRes, subRes] = await Promise.all([
+      pool.query(
+        `SELECT id, assignment_id, filename, mime_type, file_size, uploaded_at
+         FROM assignment_attachments
+         WHERE assignment_id = $1
+         ORDER BY id ASC`,
+        [assignmentId]
+      ),
+      pool.query(
+        `SELECT id, assignment_id, submission_text, status, is_late,
+                attempt_number, submitted_at, marks_obtained, feedback, evaluated_at
+         FROM assignment_submissions
+         WHERE assignment_id = $1 AND student_id = $2
+         ORDER BY attempt_number DESC, submitted_at DESC`,
+        [assignmentId, req.user.id]
+      ),
+    ])
+
+    const subIds = subRes.rows.map(s => s.id)
+    const subAttachmentsMap = new Map()
+    if (subIds.length) {
+      const saRes = await pool.query(
+        `SELECT id, submission_id, file_name, mime_type, file_size, uploaded_at
+         FROM submission_attachments
+         WHERE submission_id = ANY($1)
+         ORDER BY id ASC`,
+        [subIds]
+      )
+      for (const sa of saRes.rows) {
+        if (!subAttachmentsMap.has(sa.submission_id)) subAttachmentsMap.set(sa.submission_id, [])
+        subAttachmentsMap.get(sa.submission_id).push(sa)
+      }
+    }
+
+    const attempts = subRes.rows.map((s, idx) => ({
+      ...s,
+      is_latest: idx === 0,
+      attachments: subAttachmentsMap.get(s.id) || [],
+    }))
+
+    const latest = attempts[0] || null
+    const submissionStatus = computeStudentStatus(latest?.status, Boolean(latest), assignment.is_overdue)
+
+    res.json({
+      assignment,
+      attachments: attRes.rows,
+      submission_status: submissionStatus,
+      latest_submission: latest,
+      attempts,
+    })
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// 6. GET secure download for an assignment attachment (owning teacher/HOD or eligible student).
+router.get('/attachments/:attachmentId/download', protect, authorize('teacher', 'hod', 'student'), async (req, res) => {
+  const attachmentId = parsePositiveInt(req.params.attachmentId)
+  if (!attachmentId) {
+    return res.status(400).json({ message: 'Invalid attachment id' })
+  }
+
+  try {
+    const resAtt = await pool.query(
+      `SELECT aa.id, aa.filename, aa.mime_type, aa.file_size, aa.file_data,
+              a.teacher_id, a.department_id, a.semester, a.section, a.status
+       FROM assignment_attachments aa
+       JOIN assignments a ON a.id = aa.assignment_id
+       WHERE aa.id = $1`,
+      [attachmentId]
+    )
+    if (!resAtt.rows.length) {
+      return res.status(404).json({ message: 'Attachment not found' })
+    }
+    const row = resAtt.rows[0]
+
+    if (req.user.role === 'student') {
+      if (row.status !== 'published') {
+        return res.status(404).json({ message: 'Attachment not found' })
+      }
+      const spRes = await pool.query(
+        'SELECT department_id, semester, section FROM student_profiles WHERE user_id = $1',
+        [req.user.id]
+      )
+      if (!spRes.rows.length) {
+        return res.status(403).json({ message: 'Forbidden' })
+      }
+      const sp = spRes.rows[0]
+      if (
+        sp.department_id !== row.department_id ||
+        sp.semester !== row.semester ||
+        sp.section !== row.section
+      ) {
+        return res.status(403).json({ message: 'Forbidden: attachment is not accessible to your class' })
+      }
+    } else if (row.teacher_id !== req.user.id) {
+      return res.status(403).json({ message: 'Forbidden: you do not own this assignment' })
+    }
+
+    res.setHeader('Content-Type', row.mime_type)
+    res.setHeader('Content-Length', row.file_data.length)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Content-Disposition', buildContentDisposition(row.filename))
+    res.send(row.file_data)
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// 7. GET secure download for a submission attachment (submitting student or assignment owner).
+router.get('/submissions/attachments/:attachmentId/download', protect, authorize('teacher', 'hod', 'student'), async (req, res) => {
+  const attachmentId = parsePositiveInt(req.params.attachmentId)
+  if (!attachmentId) {
+    return res.status(400).json({ message: 'Invalid attachment id' })
+  }
+
+  try {
+    const resAtt = await pool.query(
+      `SELECT sa.id, sa.file_name, sa.mime_type, sa.file_size, sa.file_data,
+              s.student_id, a.teacher_id
+       FROM submission_attachments sa
+       JOIN assignment_submissions s ON s.id = sa.submission_id
+       JOIN assignments a ON a.id = s.assignment_id
+       WHERE sa.id = $1`,
+      [attachmentId]
+    )
+    if (!resAtt.rows.length) {
+      return res.status(404).json({ message: 'Attachment not found' })
+    }
+    const row = resAtt.rows[0]
+
+    if (req.user.role === 'student') {
+      if (row.student_id !== req.user.id) {
+        return res.status(403).json({ message: 'Forbidden: you can only download your own submission files' })
+      }
+    } else if (row.teacher_id !== req.user.id) {
+      return res.status(403).json({ message: 'Forbidden: you do not own this assignment' })
+    }
+
+    res.setHeader('Content-Type', row.mime_type)
+    res.setHeader('Content-Length', row.file_data.length)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Content-Disposition', buildContentDisposition(row.file_name))
+    res.send(row.file_data)
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// 8. POST create assignment (teacher / HOD for taught timetable subjects/cohorts only).
 router.post('/', protect, authorize(...TEACHING_ROLES), async (req, res) => {
   const {
     department_id,
@@ -378,7 +669,239 @@ router.post('/', protect, authorize(...TEACHING_ROLES), async (req, res) => {
   }
 })
 
-// 5. PATCH evaluate a specific submission attempt (owning teacher / HOD only).
+// 9. POST upload attachments to an assignment (owning teacher/HOD only, max 3 total).
+router.post(
+  '/:id/attachments',
+  protect,
+  authorize(...TEACHING_ROLES),
+  uploadFilesMiddleware('files', MAX_ATTACHMENTS),
+  async (req, res) => {
+    const assignmentId = parsePositiveInt(req.params.id)
+    if (!assignmentId) {
+      return res.status(400).json({ message: 'Invalid assignment id' })
+    }
+
+    if (!Array.isArray(req.files) || req.files.length === 0) {
+      return res.status(400).json({ message: 'At least one file is required' })
+    }
+
+    const validation = validateUploadedFiles(req.files)
+    if (!validation.ok) {
+      return res.status(400).json({ message: validation.message })
+    }
+
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      const aRes = await client.query(
+        'SELECT id, teacher_id FROM assignments WHERE id = $1 FOR UPDATE',
+        [assignmentId]
+      )
+      if (!aRes.rows.length) {
+        await client.query('ROLLBACK')
+        return res.status(404).json({ message: 'Assignment not found' })
+      }
+      if (aRes.rows[0].teacher_id !== req.user.id) {
+        await client.query('ROLLBACK')
+        return res.status(403).json({ message: 'Forbidden: you can only upload attachments to your own assignments' })
+      }
+
+      const cntRes = await client.query(
+        'SELECT COUNT(*)::int AS cnt FROM assignment_attachments WHERE assignment_id = $1',
+        [assignmentId]
+      )
+      if (cntRes.rows[0].cnt + validation.files.length > MAX_ATTACHMENTS) {
+        await client.query('ROLLBACK')
+        return res.status(400).json({ message: `Maximum ${MAX_ATTACHMENTS} attachments allowed per assignment` })
+      }
+
+      const inserted = []
+      for (const f of validation.files) {
+        const ins = await client.query(
+          `INSERT INTO assignment_attachments (assignment_id, filename, mime_type, file_size, file_data)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id, assignment_id, filename, mime_type, file_size, uploaded_at`,
+          [assignmentId, f.filename, f.mimeType, f.size, f.buffer]
+        )
+        inserted.push(ins.rows[0])
+      }
+
+      await client.query('COMMIT')
+      res.status(201).json(inserted)
+    } catch (err) {
+      await client.query('ROLLBACK')
+      if (err.code === '23514') {
+        return res.status(400).json({ message: 'Attachment violates size constraints' })
+      }
+      res.status(500).json({ message: 'Server error' })
+    } finally {
+      client.release()
+    }
+  }
+)
+
+// 10. DELETE an assignment attachment (owning teacher/HOD only).
+router.delete('/:id/attachments/:attachmentId', protect, authorize(...TEACHING_ROLES), async (req, res) => {
+  const assignmentId = parsePositiveInt(req.params.id)
+  const attachmentId = parsePositiveInt(req.params.attachmentId)
+  if (!assignmentId || !attachmentId) {
+    return res.status(400).json({ message: 'Invalid assignment or attachment id' })
+  }
+
+  try {
+    const aRes = await pool.query('SELECT id, teacher_id FROM assignments WHERE id = $1', [assignmentId])
+    if (!aRes.rows.length) {
+      return res.status(404).json({ message: 'Assignment not found' })
+    }
+    if (aRes.rows[0].teacher_id !== req.user.id) {
+      return res.status(403).json({ message: 'Forbidden: you can only modify your own assignments' })
+    }
+
+    const del = await pool.query(
+      'DELETE FROM assignment_attachments WHERE id = $1 AND assignment_id = $2 RETURNING id',
+      [attachmentId, assignmentId]
+    )
+    if (!del.rows.length) {
+      return res.status(404).json({ message: 'Attachment not found' })
+    }
+    res.json({ message: 'Attachment deleted' })
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// 11. POST student submission attempt (text and/or up to 3 validated files; concurrency-safe).
+router.post(
+  '/:id/submit',
+  protect,
+  authorize('student'),
+  uploadFilesMiddleware('files', MAX_ATTACHMENTS),
+  async (req, res) => {
+    const assignmentId = parsePositiveInt(req.params.id)
+    if (!assignmentId) {
+      return res.status(400).json({ message: 'Invalid assignment id' })
+    }
+
+    const rawText = req.body ? req.body.submission_text : undefined
+    let cleanText = null
+    if (rawText !== undefined && rawText !== null && rawText !== '') {
+      if (typeof rawText !== 'string' || rawText.trim().length > 10000) {
+        return res.status(400).json({ message: 'submission_text must be a string of 10000 characters or fewer' })
+      }
+      cleanText = rawText.trim()
+    }
+
+    const validation = validateUploadedFiles(req.files || [])
+    if (!validation.ok) {
+      return res.status(400).json({ message: validation.message })
+    }
+
+    if (!cleanText && validation.files.length === 0) {
+      return res.status(400).json({ message: 'Provide submission_text or at least one valid attachment' })
+    }
+
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+
+      const spRes = await client.query(
+        'SELECT department_id, semester, section FROM student_profiles WHERE user_id = $1',
+        [req.user.id]
+      )
+      if (!spRes.rows.length) {
+        await client.query('ROLLBACK')
+        return res.status(404).json({ message: 'Student profile not found' })
+      }
+      const sp = spRes.rows[0]
+
+      const aRes = await client.query(
+        `SELECT id, department_id, semester, section, due_at, allow_late, allow_resubmission, status,
+                (NOW() > due_at) AS is_overdue
+         FROM assignments
+         WHERE id = $1`,
+        [assignmentId]
+      )
+      if (!aRes.rows.length || aRes.rows[0].status === 'draft') {
+        await client.query('ROLLBACK')
+        return res.status(404).json({ message: 'Assignment not found' })
+      }
+      const assignment = aRes.rows[0]
+
+      if (
+        assignment.department_id !== sp.department_id ||
+        assignment.semester !== sp.semester ||
+        assignment.section !== sp.section
+      ) {
+        await client.query('ROLLBACK')
+        return res.status(403).json({ message: 'Forbidden: assignment is not assigned to your class' })
+      }
+
+      if (assignment.status === 'closed') {
+        await client.query('ROLLBACK')
+        return res.status(400).json({ message: 'Assignment is closed for submissions' })
+      }
+
+      if (assignment.is_overdue && !assignment.allow_late) {
+        await client.query('ROLLBACK')
+        return res.status(400).json({ message: 'Assignment deadline has passed and late submissions are not allowed' })
+      }
+
+      // Serialize concurrent attempts for the same (assignment, student) pair.
+      await client.query('SELECT pg_advisory_xact_lock($1::int, $2::int)', [assignmentId, req.user.id])
+
+      const prevRes = await client.query(
+        `SELECT COALESCE(MAX(attempt_number), 0)::int AS max_attempt
+         FROM assignment_submissions
+         WHERE assignment_id = $1 AND student_id = $2`,
+        [assignmentId, req.user.id]
+      )
+      const maxAttempt = prevRes.rows[0].max_attempt
+      if (maxAttempt >= 1 && !assignment.allow_resubmission) {
+        await client.query('ROLLBACK')
+        return res.status(409).json({ message: 'Resubmission is not allowed for this assignment' })
+      }
+
+      const nextAttempt = maxAttempt + 1
+      const subIns = await client.query(
+        `INSERT INTO assignment_submissions (
+           assignment_id, student_id, submission_text, status, is_late, attempt_number
+         )
+         VALUES ($1, $2, $3, 'submitted', $4, $5)
+         RETURNING id, assignment_id, student_id, submission_text, status, is_late,
+                   attempt_number, submitted_at, marks_obtained, feedback, evaluated_at`,
+        [assignmentId, req.user.id, cleanText, assignment.is_overdue, nextAttempt]
+      )
+      const submission = subIns.rows[0]
+
+      const attachments = []
+      for (const f of validation.files) {
+        const attIns = await client.query(
+          `INSERT INTO submission_attachments (submission_id, file_name, mime_type, file_size, file_data)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id, submission_id, file_name, mime_type, file_size, uploaded_at`,
+          [submission.id, f.filename, f.mimeType, f.size, f.buffer]
+        )
+        attachments.push(attIns.rows[0])
+      }
+
+      await client.query('COMMIT')
+      res.status(201).json({ ...submission, attachments })
+    } catch (err) {
+      await client.query('ROLLBACK')
+      if (err.code === '23505') {
+        return res.status(409).json({ message: 'Duplicate submission attempt conflict, please retry' })
+      }
+      if (err.code === '23514') {
+        return res.status(400).json({ message: 'Submission violates assignment constraints' })
+      }
+      res.status(500).json({ message: 'Server error' })
+    } finally {
+      client.release()
+    }
+  }
+)
+
+// 12. PATCH evaluate a specific submission attempt (owning teacher / HOD only).
 router.patch('/submissions/:submissionId/evaluate', protect, authorize(...TEACHING_ROLES), async (req, res) => {
   const submissionId = parsePositiveInt(req.params.submissionId)
   if (!submissionId) {
@@ -442,7 +965,7 @@ router.patch('/submissions/:submissionId/evaluate', protect, authorize(...TEACHI
   }
 })
 
-// 6. PATCH update assignment metadata/status (owning teacher / HOD only).
+// 13. PATCH update assignment metadata/status (owning teacher / HOD only).
 router.patch('/:id', protect, authorize(...TEACHING_ROLES), async (req, res) => {
   const assignmentId = parsePositiveInt(req.params.id)
   if (!assignmentId) {
@@ -566,7 +1089,7 @@ router.patch('/:id', protect, authorize(...TEACHING_ROLES), async (req, res) => 
   }
 })
 
-// 7. GET submission roster for an assignment (cohort students + latest attempt + attempt history).
+// 14. GET submission roster for an assignment (cohort students + latest attempt + attempt & attachment metadata).
 router.get('/:id/submissions', protect, authorize(...TEACHING_ROLES), async (req, res) => {
   const assignmentId = parsePositiveInt(req.params.id)
   if (!assignmentId) {
@@ -592,7 +1115,14 @@ router.get('/:id/submissions', protect, authorize(...TEACHING_ROLES), async (req
       return res.status(403).json({ message: 'Forbidden: you can only view submissions for your own assignments' })
     }
 
-    const [rosterRes, attemptsRes] = await Promise.all([
+    const [assignAttRes, rosterRes, attemptsRes] = await Promise.all([
+      pool.query(
+        `SELECT id, assignment_id, filename, mime_type, file_size, uploaded_at
+         FROM assignment_attachments
+         WHERE assignment_id = $1
+         ORDER BY id ASC`,
+        [assignmentId]
+      ),
       pool.query(
         `SELECT
            u.id AS student_id,
@@ -632,10 +1162,29 @@ router.get('/:id/submissions', protect, authorize(...TEACHING_ROLES), async (req
       ),
     ])
 
+    const attemptIds = attemptsRes.rows.map(a => a.id)
+    const subAttMap = new Map()
+    if (attemptIds.length) {
+      const saRes = await pool.query(
+        `SELECT id, submission_id, file_name, mime_type, file_size, uploaded_at
+         FROM submission_attachments
+         WHERE submission_id = ANY($1)
+         ORDER BY id ASC`,
+        [attemptIds]
+      )
+      for (const sa of saRes.rows) {
+        if (!subAttMap.has(sa.submission_id)) subAttMap.set(sa.submission_id, [])
+        subAttMap.get(sa.submission_id).push(sa)
+      }
+    }
+
     const attemptsByStudent = new Map()
     for (const att of attemptsRes.rows) {
       if (!attemptsByStudent.has(att.student_id)) attemptsByStudent.set(att.student_id, [])
-      attemptsByStudent.get(att.student_id).push(att)
+      attemptsByStudent.get(att.student_id).push({
+        ...att,
+        attachments: subAttMap.get(att.id) || [],
+      })
     }
 
     const roster = rosterRes.rows.map(r => {
@@ -647,7 +1196,13 @@ router.get('/:id/submissions', protect, authorize(...TEACHING_ROLES), async (req
       }
     })
 
-    res.json({ assignment, roster })
+    res.json({
+      assignment: {
+        ...assignment,
+        attachments: assignAttRes.rows,
+      },
+      roster,
+    })
   } catch {
     res.status(500).json({ message: 'Server error' })
   }
