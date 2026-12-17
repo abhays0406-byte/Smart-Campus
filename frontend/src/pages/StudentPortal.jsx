@@ -30,6 +30,7 @@ const StarRating = ({ value, onChange }) => (
 export default function StudentPortal() {
   const user = JSON.parse(localStorage.getItem('user') || '{}')
   const [data, setData] = useState(null)
+  const [loadErr, setLoadErr] = useState('')
   const [tab, setTab] = useState('dashboard')
 
   // Extra Attendance
@@ -45,7 +46,7 @@ export default function StudentPortal() {
   const [fbErr, setFbErr] = useState('')
 
   useEffect(() => {
-    API.get('/portal/student').then(r => setData(r.data)).catch(() => {})
+    API.get('/portal/student').then(r => setData(r.data)).catch(() => setLoadErr('Could not load your portal data. Is the backend running?'))
     API.get('/portal/student/attendance-requests').then(r => setAttRequests(r.data)).catch(() => {})
     API.get('/portal/student/feedback').then(r => setMyFeedback(r.data)).catch(() => {})
   }, [])
@@ -78,6 +79,16 @@ export default function StudentPortal() {
       setFbErr(err.response?.data?.message || 'Failed to submit')
     }
   }
+
+  if (loadErr) return (
+    <div className="flex h-screen items-center justify-center bg-[#F5F7FA] px-6">
+      <div className="bg-white rounded-xl shadow-sm p-10 text-center max-w-md">
+        <p className="text-[#7B1113] font-semibold text-lg">Something went wrong</p>
+        <p className="text-gray-500 text-sm mt-2">{loadErr}</p>
+        <button onClick={() => window.location.reload()} className="mt-5 bg-[#7B1113] hover:bg-[#5a0d0f] text-white px-6 py-2 rounded-lg text-sm font-medium">Retry</button>
+      </div>
+    </div>
+  )
 
   if (!data) return <div className="flex h-screen items-center justify-center bg-[#F5F7FA]"><div className="text-[#7B1113] font-medium">Loading...</div></div>
 
