@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { GraduationCap, ClipboardList, Calendar, IndianRupee, Bell, FileUp, MessageSquare, Star, CheckCircle, Clock, XCircle, BookOpen } from 'lucide-react'
+import { GraduationCap, ClipboardList, Calendar, IndianRupee, Bell, FileUp, MessageSquare, Star, BookOpen } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import ProfileSummaryCard from '../components/student/ProfileSummaryCard'
 import AttendanceOverviewCards from '../components/student/AttendanceOverviewCards'
@@ -16,6 +16,8 @@ import RecentResultsCard from '../components/student/RecentResultsCard'
 import StudentNotificationsCard from '../components/student/StudentNotificationsCard'
 import UpcomingAssignmentsCard from '../components/student/UpcomingAssignmentsCard'
 import StudentAssignmentsTab from '../components/student/StudentAssignmentsTab'
+import StudentAttendanceTab from '../components/student/StudentAttendanceTab'
+import ExtraAttendanceTab from '../components/student/ExtraAttendanceTab'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -46,12 +48,7 @@ export default function StudentPortal() {
   const [data, setData] = useState(null)
   const [loadErr, setLoadErr] = useState('')
   const [tab, setTab] = useState('dashboard')
-
-  // Extra Attendance
-  const [attRequests, setAttRequests] = useState([])
-  const [attForm, setAttForm] = useState({ from_date: '', to_date: '', no_of_classes: '', no_of_days: '', reason: '', proof_url: '' })
-  const [attMsg, setAttMsg] = useState('')
-  const [attErr, setAttErr] = useState('')
+  const [attRefreshKey, setAttRefreshKey] = useState(0)
 
   // Feedback
   const [myFeedback, setMyFeedback] = useState([])
@@ -64,6 +61,11 @@ export default function StudentPortal() {
   const [assignmentsLoading, setAssignmentsLoading] = useState(true)
   const [assignmentsErr, setAssignmentsErr] = useState('')
   const [selectedAssignmentId, setSelectedAssignmentId] = useState(null)
+
+  const refreshPortalData = () => {
+    API.get('/portal/student').then(r => setData(r.data)).catch(() => {})
+    setAttRefreshKey(k => k + 1)
+  }
 
   const refreshAssignments = async () => {
     setAssignmentsLoading(true)
@@ -80,27 +82,12 @@ export default function StudentPortal() {
 
   useEffect(() => {
     API.get('/portal/student').then(r => setData(r.data)).catch(() => setLoadErr('Could not load your portal data. Is the backend running?'))
-    API.get('/portal/student/attendance-requests').then(r => setAttRequests(r.data)).catch(() => {})
     API.get('/portal/student/feedback').then(r => setMyFeedback(r.data)).catch(() => {})
     API.get('/assignments/student')
       .then(r => { setAssignments(Array.isArray(r.data) ? r.data : []); setAssignmentsErr('') })
       .catch(err => setAssignmentsErr(err.response?.data?.message || 'Could not load assignments'))
       .finally(() => setAssignmentsLoading(false))
   }, [])
-
-  const submitAttRequest = async (e) => {
-    e.preventDefault()
-    setAttMsg(''); setAttErr('')
-    try {
-      await API.post('/portal/student/attendance-request', attForm)
-      setAttMsg('Request submitted successfully!')
-      setAttForm({ from_date: '', to_date: '', no_of_classes: '', no_of_days: '', reason: '', proof_url: '' })
-      const r = await API.get('/portal/student/attendance-requests')
-      setAttRequests(r.data)
-    } catch (err) {
-      setAttErr(err.response?.data?.message || 'Failed to submit')
-    }
-  }
 
   const submitFeedback = async (e) => {
     e.preventDefault()
@@ -129,13 +116,11 @@ export default function StudentPortal() {
 
   if (!data) return <div className="flex h-screen items-center justify-center bg-[#F5F7FA]"><div className="text-[#7B1113] font-medium">Loading...</div></div>
 
-  const theoryAttendance = data.attendance.filter(a => a.class_type !== 'practical')
-  const practicalAttendance = data.attendance.filter(a => a.class_type === 'practical')
-
   const attendanceChartData = data.attendance.map(a => ({
     subject: (a.subject.length > 8 ? a.subject.slice(0, 8) + '..' : a.subject)
       + (a.class_type === 'practical' ? ' (P)' : ' (T)'),
     percentage: parseFloat(a.percentage) || 0,
+    is_eligible: typeof a.is_eligible === 'boolean' ? a.is_eligible : (parseFloat(a.percentage) >= 75),
   }))
 
   const marksChartData = data.exams.filter(e => e.marks_obtained != null).map(e => ({
@@ -169,7 +154,7 @@ export default function StudentPortal() {
             </div>
 
             {/* Attendance overview: overall / theory / practical */}
-            <AttendanceOverviewCards attendance={data.attendance} />
+            <AttendanceOverviewCards attendance={data.attendance} summary={data.attendance_summary} />
 
             {/* Today's timetable + upcoming classes */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5">
@@ -184,7 +169,7 @@ export default function StudentPortal() {
             {/* Shortage + Academic performance */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5">
               <div className="min-w-0">
-                <AttendanceShortageCard attendance={data.attendance} />
+                <AttendanceShortageCard attendance={data.attendance} onOpenAttendance={() => setTab('attendance')} />
               </div>
               <div className="min-w-0">
                 <PerformanceOverviewCard exams={data.exams} />
@@ -228,7 +213,7 @@ export default function StudentPortal() {
                       <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11 }} />
                       <Tooltip formatter={v => `${v}%`} />
                       <Bar dataKey="percentage" radius={[6,6,0,0]}>
-                        {attendanceChartData.map((e, i) => <Cell key={i} fill={e.percentage >= 75 ? '#16A34A' : '#EF4444'} />)}
+                        {attendanceChartData.map((e, i) => <Cell key={i} fill={e.is_eligible ? '#16A34A' : '#EF4444'} />)}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -274,56 +259,7 @@ export default function StudentPortal() {
         )}
 
         {tab === 'attendance' && (
-          <>
-            <h1 className="text-2xl font-bold text-[#7B1113] mb-6">My Attendance</h1>
-            {attendanceChartData.length > 0 && (
-              <div className="bg-white rounded-xl shadow-sm p-5 mb-5">
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={attendanceChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                    <XAxis dataKey="subject" tick={{ fontSize: 12 }} />
-                    <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 12 }} />
-                    <Tooltip formatter={v => `${v}%`} />
-                    <Bar dataKey="percentage" radius={[6,6,0,0]}>
-                      {attendanceChartData.map((e, i) => <Cell key={i} fill={e.percentage >= 75 ? '#16A34A' : '#EF4444'} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-            {[{ key: 'theory', label: 'Theory Attendance', rows: theoryAttendance },
-              { key: 'practical', label: 'Practical Attendance', rows: practicalAttendance }].map(sec => (
-              <div key={sec.key} className="bg-white rounded-xl shadow-sm overflow-hidden mb-6">
-                <div className="px-5 py-3 bg-[#7B1113] text-white text-sm font-medium flex items-center justify-between">
-                  <span>{sec.label}</span>
-                  <span className="bg-white/15 px-2 py-0.5 rounded text-xs">{sec.rows.length} subjects</span>
-                </div>
-                <table className="w-full text-sm">
-                  <thead className="bg-[#F5F7FA] border-b border-gray-200">
-                    <tr>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Subject</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Present</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Total</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">%</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {sec.rows.map((a, i) => (
-                      <tr key={i} className="hover:bg-[#F5F7FA]">
-                        <td className="px-5 py-3 font-medium text-[#7B1113]">{a.subject}</td>
-                        <td className="px-5 py-3 text-green-600 font-medium">{a.present}</td>
-                        <td className="px-5 py-3 text-gray-600">{a.total}</td>
-                        <td className="px-5 py-3 font-medium">{a.percentage}%</td>
-                        <td className="px-5 py-3"><span className={`px-2.5 py-1 rounded-full text-xs font-medium ${a.percentage >= 75 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>{a.percentage >= 75 ? 'Safe' : 'Low'}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {sec.rows.length === 0 && <p className="text-center text-gray-400 py-8">No {sec.key} records</p>}
-              </div>
-            ))}
-          </>
+          <StudentAttendanceTab profile={data.profile} refreshTrigger={attRefreshKey} />
         )}
 
         {tab === 'timetable' && (
@@ -453,98 +389,12 @@ export default function StudentPortal() {
         )}
 
         {tab === 'att_request' && (
-          <>
-            <h1 className="text-2xl font-bold text-[#7B1113] mb-1">Extra Attendance Request</h1>
-            <p className="text-gray-400 text-sm mb-6">Max 15% of your total classes can be added via approved requests.</p>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Form */}
-              <div className="bg-white rounded-xl shadow-sm p-6">
-                <h2 className="font-semibold text-[#7B1113] mb-4">Submit New Request</h2>
-                <form onSubmit={submitAttRequest} className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-600 mb-1">From Date</label>
-                      <input type="date" required value={attForm.from_date}
-                        onChange={e => setAttForm({...attForm, from_date: e.target.value})}
-                        max={new Date().toISOString().split('T')[0]}
-                        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#7B1113]/30" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-600 mb-1">To Date</label>
-                      <input type="date" required value={attForm.to_date}
-                        onChange={e => setAttForm({...attForm, to_date: e.target.value})}
-                        max={new Date().toISOString().split('T')[0]}
-                        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#7B1113]/30" />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-600 mb-1">No. of Classes</label>
-                      <input type="number" required min="1" value={attForm.no_of_classes}
-                        onChange={e => setAttForm({...attForm, no_of_classes: e.target.value})}
-                        placeholder="e.g. 5"
-                        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#7B1113]/30" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-600 mb-1">No. of Days</label>
-                      <input type="number" min="1" value={attForm.no_of_days}
-                        onChange={e => setAttForm({...attForm, no_of_days: e.target.value})}
-                        placeholder="e.g. 3"
-                        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#7B1113]/30" />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-600 mb-1">Reason</label>
-                    <textarea required rows={3} value={attForm.reason} onChange={e => setAttForm({...attForm, reason: e.target.value})}
-                      placeholder="Explain reason for absence..."
-                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#7B1113]/30 resize-none" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-600 mb-1">Proof URL <span className="text-gray-400 font-normal">(optional — Google Drive / image link)</span></label>
-                    <input type="url" value={attForm.proof_url} onChange={e => setAttForm({...attForm, proof_url: e.target.value})}
-                      placeholder="https://drive.google.com/..."
-                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#7B1113]/30" />
-                  </div>
-                  {attMsg && <p className="text-green-600 text-sm bg-green-50 px-3 py-2 rounded-lg">{attMsg}</p>}
-                  {attErr && <p className="text-red-600 text-sm bg-red-50 px-3 py-2 rounded-lg">{attErr}</p>}
-                  <button type="submit" className="w-full bg-[#7B1113] hover:bg-[#5a0d0f] text-white py-2.5 rounded-lg font-semibold text-sm transition">
-                    Submit Request
-                  </button>
-                </form>
-              </div>
-
-              {/* My Requests */}
-              <div className="bg-white rounded-xl shadow-sm p-6">
-                <h2 className="font-semibold text-[#7B1113] mb-4">My Requests</h2>
-                {attRequests.length === 0 ? <p className="text-gray-400 text-sm text-center py-10">No requests yet</p> : (
-                  <div className="space-y-3 max-h-[420px] overflow-y-auto">
-                    {attRequests.map(r => (
-                      <div key={r.id} className="border border-gray-100 rounded-xl p-4">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="font-semibold text-[#7B1113] text-sm">{r.subject}</p>
-                            <p className="text-gray-500 text-xs mt-0.5">
-                              {new Date(r.from_date).toLocaleDateString()} → {new Date(r.to_date).toLocaleDateString()}
-                              {' · '}{r.no_of_classes} classes{r.no_of_days ? ` · ${r.no_of_days} days` : ''}
-                            </p>
-                            <p className="text-gray-400 text-xs mt-0.5 italic">{r.reason}</p>
-                            {r.proof_url && <a href={r.proof_url} target="_blank" rel="noreferrer" className="text-[#B5541A] text-xs underline mt-0.5 block">View Proof</a>}
-                          </div>
-                          <span className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold flex-shrink-0 ${
-                            r.status === 'approved' ? 'bg-green-100 text-green-700' :
-                            r.status === 'rejected' ? 'bg-red-100 text-red-600' : 'bg-yellow-100 text-yellow-700'
-                          }`}>
-                            {r.status === 'approved' ? <CheckCircle size={11} /> : r.status === 'rejected' ? <XCircle size={11} /> : <Clock size={11} />}
-                            {r.status.charAt(0).toUpperCase() + r.status.slice(1)}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </>
+          <ExtraAttendanceTab
+            profile={data.profile}
+            attendance={data.attendance}
+            timetable={data.timetable}
+            onAdjusted={refreshPortalData}
+          />
         )}
 
         {tab === 'feedback' && (
