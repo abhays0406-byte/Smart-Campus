@@ -9,6 +9,11 @@ const {
   uploadFilesMiddleware,
   buildContentDisposition,
 } = require('../utils/fileValidation')
+const {
+  notifyPublishedAssignment,
+  notifyTeacherSubmission,
+  notifyStudentEvaluation,
+} = require('../utils/assignmentNotifications')
 
 const TEACHING_ROLES = ['teacher', 'hod']
 const OVERSIGHT_ROLES = ['super_admin', 'college_admin', 'director', 'dean', 'hod']
@@ -660,7 +665,11 @@ router.post('/', protect, authorize(...TEACHING_ROLES), async (req, res) => {
         st,
       ]
     )
-    res.status(201).json(result.rows[0])
+    const created = result.rows[0]
+    if (created.status === 'published') {
+      await notifyPublishedAssignment(created)
+    }
+    res.status(201).json(created)
   } catch (err) {
     if (err.code === '23503' || err.code === '23514') {
       return res.status(400).json({ message: 'Invalid assignment data' })
@@ -815,7 +824,7 @@ router.post(
       const sp = spRes.rows[0]
 
       const aRes = await client.query(
-        `SELECT id, department_id, semester, section, due_at, allow_late, allow_resubmission, status,
+        `SELECT id, teacher_id, title, subject, department_id, semester, section, due_at, allow_late, allow_resubmission, status,
                 (NOW() > due_at) AS is_overdue
          FROM assignments
          WHERE id = $1`,
@@ -885,6 +894,12 @@ router.post(
       }
 
       await client.query('COMMIT')
+      await notifyTeacherSubmission({
+        assignment,
+        studentId: req.user.id,
+        attemptNumber: nextAttempt,
+        isLate: assignment.is_overdue,
+      })
       res.status(201).json({ ...submission, attachments })
     } catch (err) {
       await client.query('ROLLBACK')
@@ -924,7 +939,7 @@ router.patch('/submissions/:submissionId/evaluate', protect, authorize(...TEACHI
 
   try {
     const subRes = await pool.query(
-      `SELECT s.id, s.assignment_id, s.student_id, s.attempt_number, a.teacher_id, a.max_marks
+      `SELECT s.id, s.assignment_id, s.student_id, s.attempt_number, a.teacher_id, a.max_marks, a.title AS assignment_title
        FROM assignment_submissions s
        JOIN assignments a ON a.id = s.assignment_id
        WHERE s.id = $1`,
@@ -956,6 +971,14 @@ router.patch('/submissions/:submissionId/evaluate', protect, authorize(...TEACHI
                  attempt_number, submitted_at, marks_obtained, feedback, evaluated_by, evaluated_at`,
       [marks, cleanFeedback, req.user.id, submissionId]
     )
+    await notifyStudentEvaluation({
+      studentId: row.student_id,
+      assignmentId: row.assignment_id,
+      assignmentTitle: row.assignment_title,
+      attemptNumber: row.attempt_number,
+      marks,
+      maxMarks,
+    })
     res.json(updated.rows[0])
   } catch (err) {
     if (err.code === '23514') {
@@ -1080,7 +1103,11 @@ router.patch('/:id', protect, authorize(...TEACHING_ROLES), async (req, res) => 
                  allow_late, allow_resubmission, status, created_at, updated_at`,
       params
     )
-    res.json(updated.rows[0])
+    const updatedRow = updated.rows[0]
+    if (existing.status !== 'published' && updatedRow.status === 'published') {
+      await notifyPublishedAssignment(updatedRow)
+    }
+    res.json(updatedRow)
   } catch (err) {
     if (err.code === '23514') {
       return res.status(400).json({ message: 'Cannot lower max_marks below existing evaluated marks' })

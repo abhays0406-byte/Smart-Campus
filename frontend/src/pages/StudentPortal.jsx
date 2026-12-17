@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { GraduationCap, ClipboardList, Calendar, IndianRupee, Bell, FileUp, MessageSquare, Star, CheckCircle, Clock, XCircle } from 'lucide-react'
+import { GraduationCap, ClipboardList, Calendar, IndianRupee, Bell, FileUp, MessageSquare, Star, CheckCircle, Clock, XCircle, BookOpen } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import ProfileSummaryCard from '../components/student/ProfileSummaryCard'
 import AttendanceOverviewCards from '../components/student/AttendanceOverviewCards'
@@ -14,6 +14,8 @@ import UpcomingClassesCard from '../components/student/UpcomingClassesCard'
 import UpcomingExamsCard from '../components/student/UpcomingExamsCard'
 import RecentResultsCard from '../components/student/RecentResultsCard'
 import StudentNotificationsCard from '../components/student/StudentNotificationsCard'
+import UpcomingAssignmentsCard from '../components/student/UpcomingAssignmentsCard'
+import StudentAssignmentsTab from '../components/student/StudentAssignmentsTab'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -21,6 +23,7 @@ const tabs = [
   { key: 'dashboard', label: 'Dashboard', icon: GraduationCap },
   { key: 'attendance', label: 'Attendance', icon: ClipboardList },
   { key: 'timetable', label: 'Timetable', icon: Calendar },
+  { key: 'assignments', label: 'Assignments', icon: BookOpen },
   { key: 'exams', label: 'Exams & Results', icon: ClipboardList },
   { key: 'fees', label: 'Fees', icon: IndianRupee },
   { key: 'notices', label: 'Notices', icon: Bell },
@@ -56,10 +59,33 @@ export default function StudentPortal() {
   const [fbMsg, setFbMsg] = useState('')
   const [fbErr, setFbErr] = useState('')
 
+  // Assignments
+  const [assignments, setAssignments] = useState([])
+  const [assignmentsLoading, setAssignmentsLoading] = useState(true)
+  const [assignmentsErr, setAssignmentsErr] = useState('')
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState(null)
+
+  const refreshAssignments = async () => {
+    setAssignmentsLoading(true)
+    setAssignmentsErr('')
+    try {
+      const r = await API.get('/assignments/student')
+      setAssignments(Array.isArray(r.data) ? r.data : [])
+    } catch (err) {
+      setAssignmentsErr(err.response?.data?.message || 'Could not load assignments')
+    } finally {
+      setAssignmentsLoading(false)
+    }
+  }
+
   useEffect(() => {
     API.get('/portal/student').then(r => setData(r.data)).catch(() => setLoadErr('Could not load your portal data. Is the backend running?'))
     API.get('/portal/student/attendance-requests').then(r => setAttRequests(r.data)).catch(() => {})
     API.get('/portal/student/feedback').then(r => setMyFeedback(r.data)).catch(() => {})
+    API.get('/assignments/student')
+      .then(r => { setAssignments(Array.isArray(r.data) ? r.data : []); setAssignmentsErr('') })
+      .catch(err => setAssignmentsErr(err.response?.data?.message || 'Could not load assignments'))
+      .finally(() => setAssignmentsLoading(false))
   }, [])
 
   const submitAttRequest = async (e) => {
@@ -175,6 +201,21 @@ export default function StudentPortal() {
               </div>
             </div>
 
+            {/* Upcoming Assignments */}
+            <div className="mt-5">
+              <UpcomingAssignmentsCard
+                assignments={assignments}
+                loading={assignmentsLoading}
+                error={assignmentsErr}
+                onRetry={refreshAssignments}
+                onOpenAll={() => setTab('assignments')}
+                onSelectAssignment={id => {
+                  setSelectedAssignmentId(id)
+                  setTab('assignments')
+                }}
+              />
+            </div>
+
             {/* Charts */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5 mb-5">
               <div className="bg-white rounded-xl shadow-sm p-5">
@@ -220,6 +261,16 @@ export default function StudentPortal() {
               </div>
             </div>
           </>
+        )}
+
+        {tab === 'assignments' && (
+          <StudentAssignmentsTab
+            assignments={assignments}
+            loading={assignmentsLoading}
+            error={assignmentsErr}
+            onRefresh={refreshAssignments}
+            initialSelectedId={selectedAssignmentId}
+          />
         )}
 
         {tab === 'attendance' && (
