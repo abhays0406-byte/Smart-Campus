@@ -484,6 +484,9 @@ async function initTables() {
 
       CREATE INDEX IF NOT EXISTS idx_examinations_dept_sem_date
         ON examinations (department_id, semester, exam_date);
+
+      ALTER TABLE examinations
+        ADD COLUMN IF NOT EXISTS results_published BOOLEAN NOT NULL DEFAULT false;
     `)
     console.log('✓ attendance_requests, feedback, assignments, academics, timetable & exam tables ready')
   } catch (err) {

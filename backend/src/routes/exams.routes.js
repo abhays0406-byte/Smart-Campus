@@ -121,8 +121,9 @@ router.get('/student', protect, authorize('student'), async (req, res) => {
 
     const result = await pool.query(
       `SELECT e.id, e.title, e.department_id, e.semester, e.subject, e.exam_date,
-              e.start_time, e.end_time, e.room, e.max_marks, e.exam_type,
-              er.marks_obtained, er.remarks
+              e.start_time, e.end_time, e.room, e.max_marks, e.exam_type, e.results_published,
+              CASE WHEN e.results_published THEN er.marks_obtained ELSE NULL END AS marks_obtained,
+              CASE WHEN e.results_published THEN er.remarks ELSE NULL END AS remarks
        FROM examinations e
        LEFT JOIN exam_results er ON er.exam_id = e.id AND er.student_id = $1
        WHERE ${conditions.join(' AND ')}
@@ -491,6 +492,8 @@ router.post(
       if (savedRes.rows.length === 0) {
         return res.status(400).json({ message: 'No saved marks available to publish' })
       }
+
+      await pool.query('UPDATE examinations SET results_published = true WHERE id = $1', [id])
 
       let notifiedCount = 0
       for (const row of savedRes.rows) {
