@@ -20,6 +20,7 @@ import StudentAttendanceTab from '../components/student/StudentAttendanceTab'
 import ExtraAttendanceTab from '../components/student/ExtraAttendanceTab'
 import StudentAcademicsTab from '../components/student/StudentAcademicsTab'
 import StudentTimetableTab from '../components/student/StudentTimetableTab'
+import StudentExamsTab from '../components/student/StudentExamsTab'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -271,55 +272,7 @@ export default function StudentPortal() {
 
         {tab === 'timetable' && <StudentTimetableTab />}
 
-        {tab === 'exams' && (
-          <>
-            <h1 className="text-2xl font-bold text-[#7B1113] mb-6">Exams & Results</h1>
-            {marksChartData.length > 0 && (
-              <div className="bg-white rounded-xl shadow-sm p-5 mb-5">
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={marksChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                    <XAxis dataKey="subject" tick={{ fontSize: 12 }} />
-                    <YAxis tick={{ fontSize: 12 }} />
-                    <Tooltip />
-                    <Bar dataKey="max" fill="#E2E8F0" radius={[6,6,0,0]} />
-                    <Bar dataKey="obtained" fill="#7B1113" radius={[6,6,0,0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-[#F5F7FA] border-b border-gray-200">
-                  <tr>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Exam</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Subject</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Date</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Max</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Obtained</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">%</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {data.exams.map((e, i) => {
-                    const pct = e.marks_obtained != null ? Math.round(parseFloat(e.marks_obtained) * 100 / parseInt(e.max_marks)) : null
-                    return (
-                      <tr key={i} className="hover:bg-[#F5F7FA]">
-                        <td className="px-5 py-3 font-medium text-[#7B1113]">{e.title}</td>
-                        <td className="px-5 py-3 text-gray-600">{e.subject}</td>
-                        <td className="px-5 py-3 text-gray-600">{new Date(e.exam_date).toLocaleDateString()}</td>
-                        <td className="px-5 py-3 text-gray-600">{e.max_marks}</td>
-                        <td className="px-5 py-3">{e.marks_obtained != null ? <span className="font-semibold text-[#7B1113]">{e.marks_obtained}</span> : <span className="text-gray-400 text-xs">Pending</span>}</td>
-                        <td className="px-5 py-3">{pct != null && <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${pct >= 40 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>{pct}%</span>}</td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-              {data.exams.length === 0 && <p className="text-center text-gray-400 py-10">No exams</p>}
-            </div>
-          </>
-        )}
+        {tab === 'exams' && <StudentExamsTab student={data.student} />}
 
         {tab === 'fees' && (
           <>

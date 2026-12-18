@@ -340,10 +340,19 @@ export default function HODPortal() {
           )}
 
           {/* EXAMS */}
-          {tab === 'exams' && (
+          {tab === 'exams' && (() => {
+            const filteredExams = semFilter === 'all' ? data.exams : data.exams.filter(e => String(e.semester) === String(semFilter))
+            return (
             <>
-              <h1 className="text-2xl font-bold text-[#142B4A] mb-6">Examinations</h1>
-              <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                <h1 className="text-2xl font-bold text-[#142B4A]">Examinations</h1>
+                <select value={semFilter} onChange={e => setSemFilter(e.target.value)}
+                  className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white">
+                  <option value="all">All Semesters</option>
+                  {[1,2,3,4,5,6,7,8].map(s => <option key={s} value={s}>Sem {s}</option>)}
+                </select>
+              </div>
+              <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-[#F5F7FA] border-b border-gray-200">
                     <tr>
@@ -356,7 +365,7 @@ export default function HODPortal() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {data.exams.map((e, i) => (
+                    {filteredExams.map((e, i) => (
                       <tr key={i} className="hover:bg-[#F5F7FA]">
                         <td className="px-5 py-3 font-medium text-[#142B4A]">{e.title}</td>
                         <td className="px-5 py-3 text-gray-600">{e.subject}</td>
@@ -370,10 +379,11 @@ export default function HODPortal() {
                     ))}
                   </tbody>
                 </table>
-                {data.exams.length === 0 && <p className="text-center text-gray-400 py-10">No exams found</p>}
+                {filteredExams.length === 0 && <p className="text-center text-gray-400 py-10">No exams found</p>}
               </div>
             </>
-          )}
+            )
+          })()}
 
           {tab === 'assignments' && <HODAssignmentsMonitoring />}
 

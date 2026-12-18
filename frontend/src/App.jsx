@@ -54,7 +54,7 @@ export default function App() {
         <Route path="/attendance" element={<PrivateRoute><Attendance /></PrivateRoute>} />
         <Route path="/timetable" element={<RoleRoute roles={['super_admin','college_admin','hod']}><Timetable /></RoleRoute>} />
         <Route path="/courses" element={<RoleRoute roles={['super_admin','college_admin']}><Courses /></RoleRoute>} />
-        <Route path="/exams" element={<PrivateRoute><Examinations /></PrivateRoute>} />
+        <Route path="/exams" element={<RoleRoute roles={['super_admin','college_admin','hod','teacher']}><Examinations /></RoleRoute>} />
         <Route path="/fees" element={<PrivateRoute><Fees /></PrivateRoute>} />
         <Route path="/notices" element={<PrivateRoute><Notices /></PrivateRoute>} />
         <Route path="/reports" element={<PrivateRoute><Reports /></PrivateRoute>} />
