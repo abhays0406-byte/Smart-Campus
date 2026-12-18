@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Calendar, Clock, Download, FileText, MapPin, Award, CheckCircle2 } from 'lucide-react'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
@@ -21,28 +21,29 @@ export default function StudentExamsTab({ student }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  const fetchExams = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const params = {}
-      if (semester) params.semester = semester
-      if (examType !== 'all') params.exam_type = examType
-      const res = await API.get('/exams/student', { params })
-      setData(res.data)
-      if (!semester && res.data?.cohort?.current_semester) {
-        setSemester(String(res.data.cohort.current_semester))
-      }
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load examination data')
-    } finally {
-      setLoading(false)
-    }
-  }, [semester, examType])
-
   useEffect(() => {
-    fetchExams()
-  }, [fetchExams])
+    let active = true
+    const params = {}
+    if (semester) params.semester = semester
+    if (examType !== 'all') params.exam_type = examType
+    API.get('/exams/student', { params })
+      .then((res) => {
+        if (!active) return
+        setData(res.data)
+        setError('')
+        if (!semester && res.data?.cohort?.current_semester) {
+          setSemester(String(res.data.cohort.current_semester))
+        }
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(err.response?.data?.message || 'Failed to load examination data')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [semester, examType])
 
   const todayStr = new Date().toISOString().slice(0, 10)
   const filteredSchedule = useMemo(() => {

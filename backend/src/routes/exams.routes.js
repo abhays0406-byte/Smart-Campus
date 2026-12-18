@@ -150,7 +150,10 @@ router.get('/student', protect, authorize('student'), async (req, res) => {
       }
     }
 
-    const upcomingCount = schedule.filter((r) => String(r.exam_date).slice(0, 10) >= todayStr).length
+    const upcomingCount = schedule.filter((r) => {
+      const dStr = r.exam_date instanceof Date ? r.exam_date.toISOString().slice(0, 10) : String(r.exam_date).slice(0, 10)
+      return dStr >= todayStr
+    }).length
     const resultsAvailable = schedule.filter((r) => r.result_available).length
 
     res.json({
@@ -302,7 +305,7 @@ router.patch('/:id', protect, authorize('super_admin', 'college_admin', 'hod'), 
       department_id: parsed.data.department_id ?? existing.department_id,
       semester: parsed.data.semester ?? existing.semester,
       subject: parsed.data.subject ?? existing.subject,
-      exam_date: parsed.data.exam_date ?? String(existing.exam_date).slice(0, 10),
+      exam_date: parsed.data.exam_date ?? (existing.exam_date instanceof Date ? existing.exam_date.toISOString().slice(0, 10) : String(existing.exam_date).slice(0, 10)),
       start_time: parsed.data.start_time !== undefined ? (parsed.data.start_time || null) : existing.start_time,
       end_time: parsed.data.end_time !== undefined ? (parsed.data.end_time || null) : existing.end_time,
       room: parsed.data.room !== undefined ? (parsed.data.room || null) : existing.room,
@@ -433,7 +436,6 @@ router.post(
       }
 
       await client.query('BEGIN')
-      const publishedStudents = []
       for (const r of parsed.data.results) {
         const marks = r.marks_obtained !== undefined ? r.marks_obtained : null
         await client.query(
@@ -441,23 +443,6 @@ router.post(
            VALUES ($1, $2, $3, $4)
            ON CONFLICT (exam_id, student_id) DO UPDATE SET marks_obtained = $3, remarks = $4`,
           [id, r.student_id, marks, r.remarks || null]
-        )
-        if (marks !== null) {
-          publishedStudents.push({ student_id: r.student_id, marks })
-        }
-      }
-
-      for (const ps of publishedStudents) {
-        const title = `Examination Result Published: ${exam.title}`.slice(0, 200)
-        const message = `${exam.subject} (${exam.exam_type}): ${ps.marks} / ${exam.max_marks} [Exam #${exam.id}].`
-        await client.query(
-          `INSERT INTO notifications (user_id, title, message, type)
-           SELECT $1::int, $2::varchar(200), $3::text, 'success'::varchar(20)
-           WHERE NOT EXISTS (
-             SELECT 1 FROM notifications n
-             WHERE n.user_id = $1::int AND n.title = $2::varchar(200) AND n.message = $3::text
-           )`,
-          [ps.student_id, title, message]
         )
       }
 
@@ -469,6 +454,65 @@ router.post(
       res.status(500).json({ message: 'Server error' })
     } finally {
       client.release()
+    }
+  }
+)
+
+// 6b. Explicit result publication action (notifies students with saved non-null marks)
+router.post(
+  '/:id/publish-results',
+  protect,
+  authorize('super_admin', 'college_admin', 'hod', 'teacher'),
+  async (req, res) => {
+    const id = parsePositiveInt(req.params.id)
+    if (!id) return res.status(400).json({ message: 'Invalid examination id' })
+
+    try {
+      const examRes = await pool.query('SELECT * FROM examinations WHERE id = $1', [id])
+      if (examRes.rows.length === 0) return res.status(404).json({ message: 'Examination not found' })
+      const exam = examRes.rows[0]
+
+      if (req.user.role === 'hod') {
+        const hodDept = await getStaffDepartmentId(req.user.id)
+        if (!hodDept || Number(exam.department_id) !== Number(hodDept)) {
+          return res.status(403).json({ message: 'HOD can only publish results in their own department' })
+        }
+      } else if (req.user.role === 'teacher') {
+        const owns = await teacherOwnsExamSubject(req.user.id, exam)
+        if (!owns) {
+          return res.status(403).json({ message: 'Teacher can only publish results for assigned subjects' })
+        }
+      }
+
+      const savedRes = await pool.query(
+        'SELECT student_id, marks_obtained FROM exam_results WHERE exam_id = $1 AND marks_obtained IS NOT NULL',
+        [id]
+      )
+      if (savedRes.rows.length === 0) {
+        return res.status(400).json({ message: 'No saved marks available to publish' })
+      }
+
+      let notifiedCount = 0
+      for (const row of savedRes.rows) {
+        const title = `Examination Result Published: ${exam.title}`.slice(0, 200)
+        const message = `${exam.subject} (${exam.exam_type}): ${row.marks_obtained} / ${exam.max_marks} [Exam #${exam.id}].`
+        const ins = await pool.query(
+          `INSERT INTO notifications (user_id, title, message, type)
+           SELECT $1::int, $2::varchar(200), $3::text, 'success'::varchar(20)
+           WHERE NOT EXISTS (
+             SELECT 1 FROM notifications n
+             WHERE n.user_id = $1::int AND n.title = $2::varchar(200) AND n.message = $3::text
+           )
+           RETURNING id`,
+          [row.student_id, title, message]
+        )
+        if (ins.rows.length > 0) notifiedCount += 1
+      }
+
+      res.json({ message: 'Results published', notified_count: notifiedCount })
+    } catch (err) {
+      console.error('POST /exams/:id/publish-results error:', err.message)
+      res.status(500).json({ message: 'Server error' })
     }
   }
 )
