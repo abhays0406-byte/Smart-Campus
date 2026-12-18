@@ -21,6 +21,7 @@ import ExtraAttendanceTab from '../components/student/ExtraAttendanceTab'
 import StudentAcademicsTab from '../components/student/StudentAcademicsTab'
 import StudentTimetableTab from '../components/student/StudentTimetableTab'
 import StudentExamsTab from '../components/student/StudentExamsTab'
+import StudentFeesTab from '../components/student/StudentFeesTab'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -274,38 +275,7 @@ export default function StudentPortal() {
 
         {tab === 'exams' && <StudentExamsTab student={data.student} />}
 
-        {tab === 'fees' && (
-          <>
-            <h1 className="text-2xl font-bold text-[#7B1113] mb-6">Fee Status</h1>
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-[#F5F7FA] border-b border-gray-200">
-                  <tr>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Academic Year</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Total</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Paid</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Pending</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Due Date</th>
-                    <th className="text-left px-5 py-3 text-gray-500 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {data.fees.map((f, i) => (
-                    <tr key={i} className="hover:bg-[#F5F7FA]">
-                      <td className="px-5 py-3 font-medium text-[#7B1113]">{f.academic_year}</td>
-                      <td className="px-5 py-3">₹{Number(f.amount).toLocaleString()}</td>
-                      <td className="px-5 py-3 text-green-600 font-medium">₹{Number(f.paid).toLocaleString()}</td>
-                      <td className="px-5 py-3 text-red-500 font-medium">₹{Number(f.pending).toLocaleString()}</td>
-                      <td className="px-5 py-3 text-gray-600">{f.due_date ? new Date(f.due_date).toLocaleDateString() : '—'}</td>
-                      <td className="px-5 py-3"><span className={`px-2.5 py-1 rounded-full text-xs font-medium ${f.pending <= 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>{f.pending <= 0 ? 'Paid' : 'Pending'}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {data.fees.length === 0 && <p className="text-center text-gray-400 py-10">No fee records</p>}
-            </div>
-          </>
-        )}
+        {tab === 'fees' && <StudentFeesTab />}
 
         {tab === 'notices' && (
           <>
