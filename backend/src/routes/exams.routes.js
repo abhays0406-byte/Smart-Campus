@@ -30,7 +30,10 @@ const saveResultsSchema = z.object({
   results: z.array(
     z.object({
       student_id: z.coerce.number().int().positive(),
-      marks_obtained: z.union([z.coerce.number().min(0), z.null()]).optional(),
+      marks_obtained: z.preprocess(
+        (v) => (v === '' || v === null || v === undefined ? null : v),
+        z.coerce.number().min(0).nullable()
+      ).optional(),
       remarks: z.string().trim().max(500).optional().nullable(),
     })
   ).min(1),
@@ -468,38 +471,48 @@ router.post(
     const id = parsePositiveInt(req.params.id)
     if (!id) return res.status(400).json({ message: 'Invalid examination id' })
 
+    const client = await pool.connect()
     try {
-      const examRes = await pool.query('SELECT * FROM examinations WHERE id = $1', [id])
-      if (examRes.rows.length === 0) return res.status(404).json({ message: 'Examination not found' })
+      await client.query('BEGIN')
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`exam_pub:${id}`])
+
+      const examRes = await client.query('SELECT * FROM examinations WHERE id = $1', [id])
+      if (examRes.rows.length === 0) {
+        await client.query('ROLLBACK')
+        return res.status(404).json({ message: 'Examination not found' })
+      }
       const exam = examRes.rows[0]
 
       if (req.user.role === 'hod') {
         const hodDept = await getStaffDepartmentId(req.user.id)
         if (!hodDept || Number(exam.department_id) !== Number(hodDept)) {
+          await client.query('ROLLBACK')
           return res.status(403).json({ message: 'HOD can only publish results in their own department' })
         }
       } else if (req.user.role === 'teacher') {
         const owns = await teacherOwnsExamSubject(req.user.id, exam)
         if (!owns) {
+          await client.query('ROLLBACK')
           return res.status(403).json({ message: 'Teacher can only publish results for assigned subjects' })
         }
       }
 
-      const savedRes = await pool.query(
+      const savedRes = await client.query(
         'SELECT student_id, marks_obtained FROM exam_results WHERE exam_id = $1 AND marks_obtained IS NOT NULL',
         [id]
       )
       if (savedRes.rows.length === 0) {
+        await client.query('ROLLBACK')
         return res.status(400).json({ message: 'No saved marks available to publish' })
       }
 
-      await pool.query('UPDATE examinations SET results_published = true WHERE id = $1', [id])
+      await client.query('UPDATE examinations SET results_published = true WHERE id = $1', [id])
 
       let notifiedCount = 0
       for (const row of savedRes.rows) {
         const title = `Examination Result Published: ${exam.title}`.slice(0, 200)
         const message = `${exam.subject} (${exam.exam_type}): ${row.marks_obtained} / ${exam.max_marks} [Exam #${exam.id}].`
-        const ins = await pool.query(
+        const ins = await client.query(
           `INSERT INTO notifications (user_id, title, message, type)
            SELECT $1::int, $2::varchar(200), $3::text, 'success'::varchar(20)
            WHERE NOT EXISTS (
@@ -512,10 +525,14 @@ router.post(
         if (ins.rows.length > 0) notifiedCount += 1
       }
 
+      await client.query('COMMIT')
       res.json({ message: 'Results published', notified_count: notifiedCount })
     } catch (err) {
+      await client.query('ROLLBACK').catch(() => {})
       console.error('POST /exams/:id/publish-results error:', err.message)
       res.status(500).json({ message: 'Server error' })
+    } finally {
+      client.release()
     }
   }
 )
