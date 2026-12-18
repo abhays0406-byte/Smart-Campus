@@ -379,6 +379,19 @@ export default function TeacherAssignmentsTab() {
     }
   }
 
+  const handleDeleteAssignment = async (assignment) => {
+    if (!window.confirm(`Delete assignment "${assignment.title}"? This cannot be undone.`)) return
+    setBannerErr('')
+    setBannerMsg('')
+    try {
+      await API.delete(`/assignments/${assignment.id}`)
+      setBannerMsg(`Deleted "${assignment.title}".`)
+      await loadAll()
+    } catch (err) {
+      setBannerErr(err.response?.data?.message || 'Could not delete assignment')
+    }
+  }
+
   const handleDownload = async (url, filename) => {
     setBannerErr('')
     try {
@@ -914,6 +927,13 @@ export default function TeacherAssignmentsTab() {
                             <Lock size={12} /> Close
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAssignment(a)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-medium"
+                        >
+                          <Trash2 size={12} /> Delete
+                        </button>
                       </div>
 
                       <button

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
 import { BarChart2, Users, GraduationCap, FileText, Bell, AlertTriangle, BookOpen, Calendar } from 'lucide-react'
-import TeacherAssignmentsTab from '../components/assignments/TeacherAssignmentsTab'
+import HODAssignmentsMonitoring from '../components/assignments/HODAssignmentsMonitoring'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 
 const tabs = [
@@ -375,7 +375,7 @@ export default function HODPortal() {
             </>
           )}
 
-          {tab === 'assignments' && <TeacherAssignmentsTab />}
+          {tab === 'assignments' && <HODAssignmentsMonitoring />}
 
           {tab === 'timetable' && (
             <>

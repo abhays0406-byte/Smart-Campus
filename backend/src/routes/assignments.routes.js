@@ -260,10 +260,16 @@ router.get('/overview', protect, authorize(...OVERSIGHT_ROLES), async (req, res)
          a.semester, a.section, a.subject, a.subject_code,
          a.title, a.due_at, a.max_marks, a.status, a.created_at,
          COUNT(DISTINCT s.student_id)::int AS submission_count,
-         COUNT(DISTINCT s.student_id) FILTER (WHERE s.status = 'evaluated')::int AS evaluated_count
+         COUNT(DISTINCT s.student_id) FILTER (WHERE s.status = 'evaluated')::int AS evaluated_count,
+         COALESCE(coh.cohort_students, 0)::int AS cohort_students
        FROM assignments a
        JOIN departments d ON d.id = a.department_id
        LEFT JOIN users u ON u.id = a.teacher_id
+       LEFT JOIN (
+         SELECT department_id, semester, section, COUNT(*)::int AS cohort_students
+         FROM student_profiles
+         GROUP BY department_id, semester, section
+       ) coh ON coh.department_id = a.department_id AND coh.semester = a.semester AND coh.section = a.section
        LEFT JOIN LATERAL (
          SELECT DISTINCT ON (s.student_id) s.student_id, s.status
          FROM assignment_submissions s
@@ -271,14 +277,203 @@ router.get('/overview', protect, authorize(...OVERSIGHT_ROLES), async (req, res)
          ORDER BY s.student_id, s.attempt_number DESC, s.submitted_at DESC
        ) s ON true
        ${whereClause}
-       GROUP BY a.id, u.name, d.name, d.code
+       GROUP BY a.id, u.name, d.name, d.code, coh.cohort_students
        ORDER BY a.created_at DESC, a.id DESC
        LIMIT 100`,
       params
     )
-    res.json(result.rows)
+
+    const nowMs = Date.now()
+    let activeAssignments = 0
+    let overdueAssignments = 0
+    let totalSubmissions = 0
+    let pendingSubmissions = 0
+    const teacherMap = new Map()
+    const subjectMap = new Map()
+
+    for (const row of result.rows) {
+      const dueMs = new Date(row.due_at).getTime()
+      const isPublished = row.status === 'published'
+      if (isPublished && dueMs >= nowMs) activeAssignments += 1
+      if (isPublished && dueMs < nowMs) overdueAssignments += 1
+      totalSubmissions += row.submission_count
+      if (isPublished) {
+        pendingSubmissions += Math.max(0, (row.cohort_students || 0) - row.submission_count)
+      }
+
+      const tKey = row.teacher_id || 'unassigned'
+      if (!teacherMap.has(tKey)) {
+        teacherMap.set(tKey, {
+          teacher_id: row.teacher_id,
+          teacher_name: row.teacher_name || 'Unassigned',
+          total_assignments: 0,
+          published_count: 0,
+          total_submissions: 0,
+          evaluated_count: 0,
+        })
+      }
+      const tAgg = teacherMap.get(tKey)
+      tAgg.total_assignments += 1
+      if (isPublished) tAgg.published_count += 1
+      tAgg.total_submissions += row.submission_count
+      tAgg.evaluated_count += row.evaluated_count
+
+      const sKey = `${row.subject}|${row.semester}|${row.section}`
+      if (!subjectMap.has(sKey)) {
+        subjectMap.set(sKey, {
+          subject: row.subject,
+          subject_code: row.subject_code,
+          semester: row.semester,
+          section: row.section,
+          total_assignments: 0,
+          total_submissions: 0,
+          cohort_students: row.cohort_students || 0,
+          evaluated_count: 0,
+        })
+      }
+      const sAgg = subjectMap.get(sKey)
+      sAgg.total_assignments += 1
+      sAgg.total_submissions += row.submission_count
+      sAgg.evaluated_count += row.evaluated_count
+    }
+
+    res.json({
+      summary: {
+        total_assignments: result.rows.length,
+        active_assignments: activeAssignments,
+        overdue_assignments: overdueAssignments,
+        total_submissions: totalSubmissions,
+        pending_submissions: pendingSubmissions,
+      },
+      teacher_activity: Array.from(teacherMap.values()),
+      subject_progress: Array.from(subjectMap.values()),
+      assignments: result.rows,
+    })
   } catch {
     res.status(500).json({ message: 'Server error' })
+  }
+})
+
+// 3b. Request-driven assignment deadline reminders for authenticated student (IST).
+router.get('/reminders', protect, authorize('student'), async (req, res) => {
+  const rawWin = req.query.window_hours !== undefined ? parsePositiveInt(req.query.window_hours) : 24
+  if (!rawWin || rawWin > 168) {
+    return res.status(400).json({ message: 'window_hours must be between 1 and 168' })
+  }
+  try {
+    const spRes = await pool.query(
+      'SELECT department_id, semester, section FROM student_profiles WHERE user_id = $1',
+      [req.user.id]
+    )
+    const sp = spRes.rows[0]
+    if (!sp) return res.status(404).json({ message: 'Student profile not found' })
+
+    const dueRes = await pool.query(
+      `SELECT a.id, a.title, a.subject, a.subject_code, a.due_at, a.max_marks,
+              ROUND((EXTRACT(EPOCH FROM (a.due_at - NOW())) / 3600.0)::numeric, 1) AS hours_remaining
+       FROM assignments a
+       WHERE a.department_id = $1
+         AND a.semester = $2
+         AND a.section = $3
+         AND a.status = 'published'
+         AND a.due_at > NOW()
+         AND a.due_at <= NOW() + ($4::int * INTERVAL '1 hour')
+         AND NOT EXISTS (
+           SELECT 1 FROM assignment_submissions s
+           WHERE s.assignment_id = a.id AND s.student_id = $5
+         )
+       ORDER BY a.due_at ASC`,
+      [sp.department_id, sp.semester, sp.section, rawWin, req.user.id]
+    )
+
+    res.json({
+      window_hours: rawWin,
+      count: dueRes.rows.length,
+      upcoming: dueRes.rows,
+    })
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
+router.post('/reminders/notify', protect, authorize('student'), async (req, res) => {
+  const rawWin = req.body?.window_hours !== undefined ? parsePositiveInt(req.body.window_hours) : 24
+  if (!rawWin || rawWin > 168) {
+    return res.status(400).json({ message: 'window_hours must be between 1 and 168' })
+  }
+
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`assign_reminder:${req.user.id}`])
+
+    const spRes = await client.query(
+      'SELECT department_id, semester, section FROM student_profiles WHERE user_id = $1',
+      [req.user.id]
+    )
+    const sp = spRes.rows[0]
+    if (!sp) {
+      await client.query('ROLLBACK')
+      return res.status(404).json({ message: 'Student profile not found' })
+    }
+
+    const dueRes = await client.query(
+      `SELECT a.id, a.title, a.subject, a.due_at
+       FROM assignments a
+       WHERE a.department_id = $1
+         AND a.semester = $2
+         AND a.section = $3
+         AND a.status = 'published'
+         AND a.due_at > NOW()
+         AND a.due_at <= NOW() + ($4::int * INTERVAL '1 hour')
+         AND NOT EXISTS (
+           SELECT 1 FROM assignment_submissions s
+           WHERE s.assignment_id = a.id AND s.student_id = $5
+         )
+       ORDER BY a.due_at ASC`,
+      [sp.department_id, sp.semester, sp.section, rawWin, req.user.id]
+    )
+
+    const created = []
+    for (const a of dueRes.rows) {
+      const dueLabel = new Date(a.due_at).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      const title = `Assignment Due Soon: ${a.title}`.slice(0, 200)
+      const message = `${a.subject} assignment "${a.title}" is due on ${dueLabel} IST [Ref #${a.id}].`
+
+      const ins = await client.query(
+        `INSERT INTO notifications (user_id, title, message, type)
+         SELECT $1::int, $2::varchar(200), $3::text, 'warning'::varchar(20)
+         WHERE NOT EXISTS (
+           SELECT 1 FROM notifications n
+           WHERE n.user_id = $1::int
+             AND n.title = $2::varchar(200)
+             AND n.message = $3::text
+             AND (n.created_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+         )
+         RETURNING *`,
+        [req.user.id, title, message]
+      )
+      if (ins.rows.length > 0) created.push(ins.rows[0])
+    }
+
+    await client.query('COMMIT')
+    res.status(created.length > 0 ? 201 : 200).json({
+      notified_count: created.length,
+      notifications: created,
+    })
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    console.error('POST /assignments/reminders/notify error:', err.message)
+    res.status(500).json({ message: 'Server error' })
+  } finally {
+    client.release()
   }
 })
 
@@ -1234,5 +1429,64 @@ router.get('/:id/submissions', protect, authorize(...TEACHING_ROLES), async (req
     res.status(500).json({ message: 'Server error' })
   }
 })
+
+router.delete(
+  '/:id',
+  protect,
+  authorize('teacher', 'hod', 'college_admin', 'super_admin'),
+  async (req, res) => {
+    const id = parsePositiveInt(req.params.id)
+    if (!id) return res.status(400).json({ message: 'Invalid assignment id' })
+
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      const aRes = await client.query(
+        'SELECT id, teacher_id, department_id, status, title FROM assignments WHERE id = $1 FOR UPDATE',
+        [id]
+      )
+      if (aRes.rows.length === 0) {
+        await client.query('ROLLBACK')
+        return res.status(404).json({ message: 'Assignment not found' })
+      }
+      const assignment = aRes.rows[0]
+
+      if (req.user.role === 'teacher' && Number(assignment.teacher_id) !== Number(req.user.id)) {
+        await client.query('ROLLBACK')
+        return res.status(403).json({ message: 'Forbidden: you can only delete your own assignments' })
+      }
+
+      if (req.user.role === 'hod') {
+        const tpRes = await client.query('SELECT department_id FROM teacher_profiles WHERE user_id = $1', [req.user.id])
+        const hodDeptId = tpRes.rows[0]?.department_id
+        if (!hodDeptId || Number(assignment.department_id) !== Number(hodDeptId)) {
+          await client.query('ROLLBACK')
+          return res.status(403).json({ message: 'Forbidden: HOD can only delete assignments in their own department' })
+        }
+      }
+
+      const subRes = await client.query(
+        'SELECT COUNT(*)::int AS cnt FROM assignment_submissions WHERE assignment_id = $1',
+        [id]
+      )
+      if (subRes.rows[0].cnt > 0) {
+        await client.query('ROLLBACK')
+        return res.status(409).json({
+          message: 'Cannot delete assignment because student submissions already exist. Close the assignment instead to preserve submission history.',
+        })
+      }
+
+      await client.query('DELETE FROM assignments WHERE id = $1', [id])
+      await client.query('COMMIT')
+      res.json({ message: 'Assignment deleted', id })
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {})
+      console.error('DELETE /assignments/:id error:', err.message)
+      res.status(500).json({ message: 'Server error' })
+    } finally {
+      client.release()
+    }
+  }
+)
 
 module.exports = router
