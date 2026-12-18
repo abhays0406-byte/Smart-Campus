@@ -13,6 +13,8 @@ import {
   X,
   Send,
   RefreshCw,
+  Search,
+  Bell,
 } from 'lucide-react'
 import API from '../../services/api'
 import {
@@ -46,6 +48,11 @@ export default function StudentAssignmentsTab({
   initialSelectedId = null,
 }) {
   const [filter, setFilter] = useState('all')
+  const [subjectFilter, setSubjectFilter] = useState('all')
+  const [search, setSearch] = useState('')
+  const [reminders, setReminders] = useState([])
+  const [reminderMsg, setReminderMsg] = useState('')
+  const [notifying, setNotifying] = useState(false)
   const [selectedId, setSelectedId] = useState(initialSelectedId)
   const [detail, setDetail] = useState(null)
   const [detailLoading, setDetailLoading] = useState(Boolean(initialSelectedId))
@@ -116,11 +123,56 @@ export default function StudentAssignmentsTab({
     }
   }, [assignments])
 
+  useEffect(() => {
+    let active = true
+    API.get('/assignments/reminders')
+      .then(res => {
+        if (active) setReminders(res.data?.upcoming || [])
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
+
+  const handleSendReminders = async () => {
+    setNotifying(true)
+    setReminderMsg('')
+    try {
+      const res = await API.post('/assignments/reminders/notify', { window_hours: 24 })
+      setReminderMsg(
+        res.data?.notified_count > 0
+          ? `${res.data.notified_count} deadline reminder(s) added to notifications.`
+          : 'Deadline reminders already sent for today.'
+      )
+    } catch (err) {
+      setReminderMsg(err.response?.data?.message || 'Could not send reminders')
+    } finally {
+      setNotifying(false)
+    }
+  }
+
+  const subjects = useMemo(() => {
+    return [...new Set((assignments || []).map(a => a.subject).filter(Boolean))].sort()
+  }, [assignments])
+
   const filteredAssignments = useMemo(() => {
-    const list = assignments || []
-    const subset = filter === 'all' ? list : list.filter(a => a.submission_status === filter)
+    let subset = assignments || []
+    if (filter !== 'all') {
+      subset = subset.filter(a => a.submission_status === filter)
+    }
+    if (subjectFilter !== 'all') {
+      subset = subset.filter(a => a.subject === subjectFilter)
+    }
+    if (search.trim()) {
+      const q = search.trim().toLowerCase()
+      subset = subset.filter(
+        a =>
+          String(a.title || '').toLowerCase().includes(q) ||
+          String(a.subject || '').toLowerCase().includes(q) ||
+          String(a.teacher_name || '').toLowerCase().includes(q)
+      )
+    }
     return [...subset].sort((a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime())
-  }, [assignments, filter])
+  }, [assignments, filter, subjectFilter, search])
 
   const handleFilePick = (e) => {
     setSubmitErr('')
@@ -524,6 +576,32 @@ export default function StudentAssignmentsTab({
         )}
       </div>
 
+      {/* Deadline Reminders Banner */}
+      {reminders.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <Bell size={18} className="text-[#B5541A] shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold text-[#7B1113]">
+                {reminders.length} upcoming assignment deadline{reminders.length > 1 ? 's' : ''} within 24 hours
+              </p>
+              <p className="text-xs text-gray-700 mt-0.5">
+                Next: <span className="font-medium">{reminders[0].title}</span> ({reminders[0].subject}) — {reminders[0].hours_remaining}h remaining
+              </p>
+              {reminderMsg && <p className="text-xs text-[#B5541A] font-medium mt-1">{reminderMsg}</p>}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={notifying}
+            onClick={handleSendReminders}
+            className="px-3 py-1.5 rounded-lg bg-[#B5541A] hover:bg-[#994414] text-white text-xs font-medium shrink-0 disabled:opacity-50"
+          >
+            {notifying ? 'Sending...' : 'Notify Me'}
+          </button>
+        </div>
+      )}
+
       {/* Filters */}
       <div className="bg-white rounded-xl shadow-sm p-2 flex gap-1.5 overflow-x-auto">
         {FILTERS.map(f => (
@@ -545,6 +623,42 @@ export default function StudentAssignmentsTab({
             </span>
           </button>
         ))}
+      </div>
+
+      {/* Subject & Search Filters */}
+      <div className="bg-white rounded-xl shadow-sm p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <select
+          aria-label="Filter by Subject"
+          value={subjectFilter}
+          onChange={e => setSubjectFilter(e.target.value)}
+          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
+        >
+          <option value="all">All Subjects</option>
+          {subjects.map(s => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+
+        <div className="relative w-full min-w-0">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search title, subject, or faculty..."
+            className="w-full border border-gray-200 rounded-lg pl-8 pr-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
+          />
+        </div>
+
+        {(filter !== 'all' || subjectFilter !== 'all' || search.trim() !== '') && (
+          <button
+            type="button"
+            onClick={() => { setFilter('all'); setSubjectFilter('all'); setSearch('') }}
+            className="px-3 py-2 rounded-lg border border-gray-200 text-xs sm:text-sm font-medium text-[#7B1113] hover:bg-gray-50"
+          >
+            Clear Filters
+          </button>
+        )}
       </div>
 
       {loading && !assignments?.length ? (
