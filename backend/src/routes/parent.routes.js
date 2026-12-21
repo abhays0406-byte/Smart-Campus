@@ -141,5 +141,70 @@ router.get('/children/:studentId/services', protect, authorize('parent'), async 
   }
 })
 
+// GET /api/parent/children/:studentId/overview (P5/P6 insights)
+router.get('/children/:studentId/overview', protect, authorize('parent'), async (req, res) => {
+  try {
+    const child = await requireLinkedChild(req, res)
+    if (!child) return
+    const [pubExams, upExams, pendingAsg, recentSub, recentSvc, feePays] = await Promise.all([
+      pool.query(
+        `SELECT e.subject, e.title, e.exam_date, e.max_marks, e.semester, er.marks_obtained
+         FROM examinations e
+         JOIN exam_results er ON er.exam_id = e.id AND er.student_id = $1
+         WHERE e.department_id = $2 AND e.results_published = true AND er.marks_obtained IS NOT NULL
+         ORDER BY e.exam_date DESC LIMIT 10`,
+        [child.user_id, child.department_id]
+      ),
+      pool.query(
+        `SELECT id, title, subject, exam_type, exam_date, max_marks
+         FROM examinations
+         WHERE department_id = $1 AND semester = $2 AND exam_date >= CURRENT_DATE
+         ORDER BY exam_date ASC LIMIT 5`,
+        [child.department_id, child.semester]
+      ),
+      pool.query(
+        `SELECT a.id, a.title, a.subject, a.due_at, a.max_marks
+         FROM assignments a
+         WHERE a.department_id = $1 AND a.semester = $2 AND a.section = $3 AND a.status = 'published'
+           AND NOT EXISTS (SELECT 1 FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.student_id = $4)
+         ORDER BY a.due_at ASC LIMIT 5`,
+        [child.department_id, child.semester, child.section, child.user_id]
+      ),
+      pool.query(
+        `SELECT a.title, a.subject, s.status, s.marks_obtained, a.max_marks, s.submitted_at
+         FROM assignment_submissions s
+         JOIN assignments a ON a.id = s.assignment_id
+         WHERE s.student_id = $1
+         ORDER BY s.submitted_at DESC LIMIT 5`,
+        [child.user_id]
+      ),
+      pool.query(
+        `SELECT id, service_type, title, status, review_remarks, created_at
+         FROM student_service_requests
+         WHERE student_id = $1
+         ORDER BY created_at DESC LIMIT 5`,
+        [child.user_id]
+      ),
+      pool.query(
+        `SELECT fp.id, fp.receipt_no, fp.amount_paid, fp.payment_mode, fp.payment_date
+         FROM fee_payments fp
+         WHERE fp.student_id = $1
+         ORDER BY fp.payment_date DESC LIMIT 5`,
+        [child.user_id]
+      ),
+    ])
+    res.json({
+      academic_performance: pubExams.rows,
+      upcoming_exams: upExams.rows,
+      pending_assignments: pendingAsg.rows,
+      recent_submissions: recentSub.rows,
+      recent_services: recentSvc.rows,
+      fee_payments: feePays.rows,
+    })
+  } catch {
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
 module.exports = router
 module.exports.verifyGuardianLink = verifyGuardianLink

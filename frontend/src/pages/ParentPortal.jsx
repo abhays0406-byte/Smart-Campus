@@ -24,6 +24,7 @@ export default function ParentPortal() {
   const [tab, setTab] = useState('dashboard')
   const [selectedChild, setSelectedChild] = useState(0)
   const [childExtra, setChildExtra] = useState({ timetable: [], assignments: [], services: [], loading: false, error: '' })
+  const [overview, setOverview] = useState(null)
   const [notifications, setNotifications] = useState([])
   const unreadCount = notifications.filter(n => !n.is_read).length
 
@@ -45,6 +46,16 @@ export default function ParentPortal() {
   }, [])
 
   const activeChildId = data?.children?.[selectedChild]?.id
+  useEffect(() => {
+    if (!activeChildId || tab !== 'dashboard') return
+    let active = true
+    setOverview(null)
+    API.get(`/parent/children/${activeChildId}/overview`)
+      .then(r => { if (active) setOverview(r.data) })
+      .catch(() => { if (active) setOverview(null) })
+    return () => { active = false }
+  }, [activeChildId, tab])
+
   useEffect(() => {
     if (!activeChildId || !['timetable', 'assignments', 'services'].includes(tab)) return
     let active = true
@@ -123,7 +134,9 @@ export default function ParentPortal() {
               <div className="bg-white rounded-xl shadow-sm p-4">
                 <p className="text-gray-500 text-xs">Attendance</p>
                 <p className={`text-2xl font-bold mt-1 ${overallAttendance >= 75 ? 'text-green-600' : 'text-red-500'}`}>{overallAttendance}%</p>
-                {overallAttendance < 75 && <p className="text-red-400 text-xs mt-1">⚠ Low</p>}
+                <p className={`text-xs mt-1 font-medium ${overallAttendance >= 75 ? 'text-green-600' : 'text-red-500'}`}>
+                  {overallAttendance >= 75 ? 'Eligible (≥75%)' : '⚠ Shortage (<75%)'}
+                </p>
               </div>
               <div className="bg-white rounded-xl shadow-sm p-4">
                 <p className="text-gray-500 text-xs">Subjects</p>
@@ -138,6 +151,38 @@ export default function ParentPortal() {
                 <p className="text-2xl font-bold text-red-500 mt-1">₹{child.fees.reduce((a, b) => a + parseFloat(b.pending || 0), 0).toLocaleString()}</p>
               </div>
             </div>
+            {overview && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
+                <div className="bg-white rounded-xl shadow-sm p-5">
+                  <h2 className="font-semibold text-[#142B4A] mb-3">Academic Performance (Published)</h2>
+                  {overview.academic_performance.length === 0 ? (
+                    <p className="text-xs text-gray-400">No published exam marks yet</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {overview.academic_performance.slice(0, 5).map((e, i) => (
+                        <div key={i} className="flex justify-between text-xs border-b border-gray-50 pb-1.5">
+                          <span className="font-medium text-[#142B4A]">{e.subject} ({e.title})</span>
+                          <span className="font-semibold text-[#7B1113]">{e.marks_obtained}/{e.max_marks}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="bg-white rounded-xl shadow-sm p-5">
+                  <h2 className="font-semibold text-[#142B4A] mb-3">Academic Activity</h2>
+                  <p className="text-xs text-gray-500 mb-2">
+                    Upcoming Exams: <span className="font-semibold text-[#142B4A]">{overview.upcoming_exams.length}</span> ·
+                    Pending Assignments: <span className="font-semibold text-[#B5541A]">{overview.pending_assignments.length}</span>
+                  </p>
+                  {overview.pending_assignments.slice(0, 3).map(a => (
+                    <div key={a.id} className="text-xs text-gray-600 py-1 border-t border-gray-50 flex justify-between">
+                      <span>{a.title} ({a.subject})</span>
+                      <span className="text-gray-400">Due {new Date(a.due_at).toLocaleDateString()}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {attendanceChartData.length > 0 && (
               <div className="bg-white rounded-xl shadow-sm p-5 mb-5">
                 <h2 className="font-semibold text-[#142B4A] mb-4">Subject-wise Attendance</h2>
