@@ -22,6 +22,8 @@ import StudentAcademicsTab from '../components/student/StudentAcademicsTab'
 import StudentTimetableTab from '../components/student/StudentTimetableTab'
 import StudentExamsTab from '../components/student/StudentExamsTab'
 import StudentFeesTab from '../components/student/StudentFeesTab'
+import StudentProfileTab from '../components/student/StudentProfileTab'
+import { User as UserIcon } from 'lucide-react'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -33,6 +35,7 @@ const tabs = [
   { key: 'assignments', label: 'Assignments', icon: BookOpen },
   { key: 'exams', label: 'Exams & Results', icon: ClipboardList },
   { key: 'fees', label: 'Fees', icon: IndianRupee },
+  { key: 'profile', label: 'Profile', icon: UserIcon },
   { key: 'notices', label: 'Notices', icon: Bell },
   { key: 'att_request', label: 'Extra Attendance', icon: FileUp },
   { key: 'feedback', label: 'Feedback', icon: MessageSquare },
@@ -276,6 +279,8 @@ export default function StudentPortal() {
         {tab === 'exams' && <StudentExamsTab student={data.student} />}
 
         {tab === 'fees' && <StudentFeesTab />}
+
+        {tab === 'profile' && <StudentProfileTab />}
 
         {tab === 'notices' && (
           <>
