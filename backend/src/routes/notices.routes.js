@@ -12,9 +12,10 @@ const VALID_TARGET_ROLES = ['all', 'student', 'teacher', 'parent', 'hod', 'dean'
 const isPositiveInt = v => Number.isInteger(v) && v > 0
 
 async function getUserAudienceContext(user) {
-  const uRes = await pool.query('SELECT id, role, department_id FROM users WHERE id = $1', [user.id])
-  const dbUser = uRes.rows[0] || { id: user.id, role: user.role, department_id: null }
+  const uRes = await pool.query('SELECT id, role FROM users WHERE id = $1', [user.id])
+  const dbUser = uRes.rows[0] || { id: user.id, role: user.role }
   let studentProfile = null
+  let staffDeptId = null
   if (dbUser.role === 'student') {
     const sp = await pool.query(
       'SELECT department_id, semester, section, batch FROM student_profiles WHERE user_id = $1 LIMIT 1',
@@ -31,11 +32,17 @@ async function getUserAudienceContext(user) {
       [dbUser.id]
     ).catch(() => ({ rows: [] }))
     studentProfile = pp.rows[0] || null
+  } else if (['hod', 'teacher', 'staff'].includes(dbUser.role)) {
+    const tp = await pool.query(
+      'SELECT department_id FROM teacher_profiles WHERE user_id = $1 LIMIT 1',
+      [dbUser.id]
+    ).catch(() => ({ rows: [] }))
+    staffDeptId = tp.rows[0]?.department_id ?? null
   }
   return {
     id: dbUser.id,
     role: dbUser.role,
-    department_id: studentProfile?.department_id ?? dbUser.department_id ?? null,
+    department_id: studentProfile?.department_id ?? staffDeptId ?? null,
     semester: studentProfile?.semester ?? null,
     section: studentProfile?.section ?? null,
     batch: studentProfile?.batch ?? null,
