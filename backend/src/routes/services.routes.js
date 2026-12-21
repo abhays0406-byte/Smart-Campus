@@ -97,7 +97,9 @@ router.get('/requests', protect, authorize('student', ...REVIEW_ROLES), async (r
   }
 })
 
-router.post('/requests', protect, authorize('student'), uploadFilesMiddleware, async (req, res) => {
+const optionalUpload = (req, res, next) => (req.is('multipart/form-data') ? uploadFilesMiddleware(req, res, next) : next())
+
+router.post('/requests', protect, authorize('student'), optionalUpload, async (req, res) => {
   let details = null
   if (req.body?.details) {
     try {
