@@ -19,12 +19,49 @@ const isPositiveInt = v => Number.isInteger(v) && v > 0
 // user_id always comes from the JWT — query params cannot widen scope.
 router.get('/', protect, async (req, res) => {
   try {
+    const params = [req.user.id]
+    const conds = ['user_id = $1']
+
+    if (req.query.is_read === 'true' || req.query.is_read === 'false') {
+      params.push(req.query.is_read === 'true')
+      conds.push(`is_read = $${params.length}`)
+    }
+    if (req.query.type && VALID_TYPES.includes(req.query.type)) {
+      params.push(req.query.type)
+      conds.push(`type = $${params.length}`)
+    }
+
+    const whereSql = conds.join(' AND ')
+
+    if (req.query.page !== undefined) {
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1)
+      const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10))
+      const offset = (page - 1) * limit
+      const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM notifications WHERE ${whereSql}`, params)
+      const total = countRes.rows[0].total
+      const result = await pool.query(
+        `SELECT id, user_id, title, message, type, is_read, created_at
+         FROM notifications
+         WHERE ${whereSql}
+         ORDER BY created_at DESC, id DESC
+         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, limit, offset]
+      )
+      return res.json({
+        notifications: result.rows,
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      })
+    }
+
     const result = await pool.query(`
       SELECT id, user_id, title, message, type, is_read, created_at
       FROM notifications
-      WHERE user_id = $1
+      WHERE ${whereSql}
       ORDER BY created_at DESC LIMIT 20
-    `, [req.user.id])
+    `, params)
     res.json(result.rows)
   } catch {
     res.status(500).json({ message: 'Server error' })

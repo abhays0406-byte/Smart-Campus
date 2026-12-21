@@ -2,6 +2,7 @@ const express = require('express')
 const router = express.Router()
 const pool = require('../config/db')
 const protect = require('../middleware/auth.middleware')
+const { fetchVisibleNoticesForUser } = require('./notices.routes')
 const { authorize } = require('../middleware/auth.middleware')
 const {
   parsePositiveInt,
@@ -61,11 +62,7 @@ router.get('/student', protect, authorize('student'), async (req, res) => {
         WHERE fs.department_id = $2 AND fs.semester = $3
         GROUP BY fs.id
       `, [req.user.id, sp.department_id, sp.semester]),
-      pool.query(`
-        SELECT * FROM notices
-        WHERE is_active = true AND (target_role = 'all' OR target_role = 'student')
-        ORDER BY created_at DESC LIMIT 5
-      `)
+      fetchVisibleNoticesForUser(req.user, 5)
     ])
 
     res.json({
@@ -108,11 +105,7 @@ router.get('/teacher', protect, async (req, res) => {
         ORDER BY CASE t.day WHEN 'Monday' THEN 1 WHEN 'Tuesday' THEN 2 WHEN 'Wednesday' THEN 3
           WHEN 'Thursday' THEN 4 WHEN 'Friday' THEN 5 WHEN 'Saturday' THEN 6 END, t.start_time
       `, [req.user.id]),
-      pool.query(`
-        SELECT * FROM notices WHERE is_active = true
-        AND (target_role = 'all' OR target_role = 'teacher')
-        ORDER BY created_at DESC LIMIT 5
-      `),
+      fetchVisibleNoticesForUser(req.user, 5),
       pool.query(`
         SELECT
           (SELECT COUNT(*) FROM student_profiles WHERE department_id = $1) as dept_students,
@@ -173,11 +166,7 @@ router.get('/hod', protect, async (req, res) => {
         SELECT * FROM examinations WHERE department_id = $1
         ORDER BY exam_date DESC LIMIT 10
       `, [tp.dept_id]),
-      pool.query(`
-        SELECT * FROM notices WHERE is_active = true
-        AND (target_role = 'all' OR target_role = 'teacher')
-        ORDER BY created_at DESC LIMIT 5
-      `),
+      fetchVisibleNoticesForUser(req.user, 5),
       pool.query(`
         SELECT a.subject, a.semester, a.class_type,
           COUNT(*) FILTER (WHERE a.status='present') as present,
@@ -247,11 +236,7 @@ router.get('/parent', protect, async (req, res) => {
           WHERE fs.department_id = $2 AND fs.semester = $3
           GROUP BY fs.id
         `, [child.id, child.department_id, child.semester]),
-        pool.query(`
-          SELECT * FROM notices WHERE is_active = true
-          AND (target_role = 'all' OR target_role = 'parent' OR target_role = 'student')
-          ORDER BY created_at DESC LIMIT 5
-        `)
+        fetchVisibleNoticesForUser(req.user, 5)
       ])
       return { ...child, attendance: cohortAtt.subjects, exams: exams.rows, fees: fees.rows, notices: notices.rows }
     }))
@@ -302,10 +287,7 @@ router.get('/dean', protect, async (req, res) => {
         GROUP BY e.id, d.code
         ORDER BY e.exam_date DESC LIMIT 10
       `),
-      pool.query(`
-        SELECT * FROM notices WHERE is_active = true
-        ORDER BY created_at DESC LIMIT 10
-      `),
+      fetchVisibleNoticesForUser(req.user, 10),
       pool.query(`
         SELECT u.id, u.name, u.email, tp.employee_id, tp.designation, tp.phone,
           d.name as department, d.code as dept_code,
@@ -361,7 +343,7 @@ router.get('/director', protect, async (req, res) => {
       pool.query(`SELECT ROUND(COUNT(*) FILTER (WHERE status='present') * 100.0 / NULLIF(COUNT(*),0),1) as percentage FROM attendance WHERE date >= CURRENT_DATE - INTERVAL '30 days'`),
       pool.query('SELECT COALESCE(SUM(amount_paid),0) as total FROM fee_payments'),
       pool.query(`SELECT e.*, d.code as dept_code FROM examinations e JOIN departments d ON d.id = e.department_id ORDER BY e.exam_date DESC LIMIT 10`),
-      pool.query(`SELECT * FROM notices WHERE is_active = true ORDER BY created_at DESC LIMIT 20`),
+      fetchVisibleNoticesForUser(req.user, 20),
       pool.query(`
         SELECT u.id, u.name, u.email, tp.employee_id, tp.designation, tp.phone,
           d.name as department, d.code as dept_code,
