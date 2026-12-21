@@ -40,7 +40,8 @@ app.use('/api/exams', require('./routes/exams.routes'));
 app.use('/api/timetable', require('./routes/timetable.routes'));
 app.use('/api/notices', require('./routes/notices.routes'));
 app.use('/api/courses', require('./routes/courses.routes'));
-app.use('/api/academics', require('./routes/academics.routes'));
+app.use('/api/academics', require('./routes/academics.routes'))
+app.use('/api/services', require('./routes/services.routes'));
 app.use('/api/portal', require('./routes/portal.routes'));
 app.use('/api/notifications', require('./routes/notifications.routes'));
 app.use('/api/assignments', require('./routes/assignments.routes'));
