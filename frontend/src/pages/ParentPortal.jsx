@@ -1,16 +1,21 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { Users, ClipboardList, FileText, IndianRupee, Bell } from 'lucide-react'
+import { useNotifications } from '../context/useNotifications'
+import { Users, ClipboardList, FileText, IndianRupee, Bell, Calendar, BookOpen, Briefcase, Check, CheckCheck } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 
 const tabs = [
   { key: 'dashboard', label: 'Dashboard', icon: Users },
   { key: 'attendance', label: 'Attendance', icon: ClipboardList },
+  { key: 'timetable', label: 'Timetable', icon: Calendar },
+  { key: 'assignments', label: 'Assignments', icon: BookOpen },
   { key: 'results', label: 'Results', icon: FileText },
   { key: 'fees', label: 'Fees', icon: IndianRupee },
+  { key: 'services', label: 'Services', icon: Briefcase },
   { key: 'notices', label: 'Notices', icon: Bell },
+  { key: 'notifications', label: 'Notifications', icon: Bell },
 ]
 
 export default function ParentPortal() {
@@ -19,10 +24,29 @@ export default function ParentPortal() {
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('dashboard')
   const [selectedChild, setSelectedChild] = useState(0)
+  const [childExtra, setChildExtra] = useState({ timetable: [], assignments: [], services: [], loading: false, error: '' })
+  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications()
 
   useEffect(() => {
     API.get('/portal/parent').then(r => setData(r.data)).catch(() => {})
   }, [])
+
+  const activeChildId = data?.children?.[selectedChild]?.id
+  useEffect(() => {
+    if (!activeChildId || !['timetable', 'assignments', 'services'].includes(tab)) return
+    let active = true
+    setChildExtra({ timetable: [], assignments: [], services: [], loading: true, error: '' })
+    API.get(`/parent/children/${activeChildId}/${tab}`)
+      .then(r => {
+        if (!active) return
+        setChildExtra(prev => ({ ...prev, [tab]: r.data || [], loading: false }))
+      })
+      .catch(err => {
+        if (!active) return
+        setChildExtra(prev => ({ ...prev, loading: false, error: err.response?.data?.message || 'Failed to load data' }))
+      })
+    return () => { active = false }
+  }, [activeChildId, tab])
 
   const logout = () => { localStorage.clear(); navigate('/login') }
 
@@ -243,6 +267,124 @@ export default function ParentPortal() {
               {child.notices.length === 0 && <div className="bg-white rounded-xl p-10 text-center text-gray-400">No notices</div>}
             </div>
           </>
+        )}
+
+        {tab === 'timetable' && (
+          <div>
+            <h1 className="text-2xl font-bold text-[#142B4A] mb-4">Timetable</h1>
+            {childExtra.error && <p className="text-red-600 text-sm mb-3">{childExtra.error}</p>}
+            {childExtra.loading ? <div className="bg-white rounded-xl p-10 text-center text-gray-400">Loading timetable...</div> : childExtra.timetable.length === 0 ? (
+              <div className="bg-white rounded-xl p-10 text-center text-gray-400">No timetable entries</div>
+            ) : (
+              <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-gray-500 text-xs">
+                    <tr>
+                      <th className="px-4 py-3 text-left">Day</th>
+                      <th className="px-4 py-3 text-left">Time</th>
+                      <th className="px-4 py-3 text-left">Subject</th>
+                      <th className="px-4 py-3 text-left">Type / Section</th>
+                      <th className="px-4 py-3 text-left">Teacher</th>
+                      <th className="px-4 py-3 text-left">Room</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {childExtra.timetable.map(t => (
+                      <tr key={t.id}>
+                        <td className="px-4 py-3 font-medium text-[#142B4A]">{t.day}</td>
+                        <td className="px-4 py-3 text-gray-600">{String(t.start_time).slice(0, 5)}–{String(t.end_time).slice(0, 5)}</td>
+                        <td className="px-4 py-3 font-medium">{t.subject}</td>
+                        <td className="px-4 py-3 capitalize">{t.class_type} · {t.section}</td>
+                        <td className="px-4 py-3 text-gray-600">{t.teacher_name || '—'}</td>
+                        <td className="px-4 py-3 text-gray-600">{t.room || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'assignments' && (
+          <div>
+            <h1 className="text-2xl font-bold text-[#142B4A] mb-4">Assignments</h1>
+            {childExtra.error && <p className="text-red-600 text-sm mb-3">{childExtra.error}</p>}
+            {childExtra.loading ? <div className="bg-white rounded-xl p-10 text-center text-gray-400">Loading assignments...</div> : childExtra.assignments.length === 0 ? (
+              <div className="bg-white rounded-xl p-10 text-center text-gray-400">No assignments found</div>
+            ) : (
+              <div className="space-y-3">
+                {childExtra.assignments.map(a => (
+                  <div key={a.id} className="bg-white rounded-xl shadow-sm p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div>
+                      <h3 className="font-semibold text-[#142B4A]">{a.title}</h3>
+                      <p className="text-xs text-gray-500">{a.subject} · Due {new Date(a.due_at).toLocaleDateString()} · Max {a.max_marks}</p>
+                      {a.feedback && <p className="text-xs text-[#B5541A] mt-1">Feedback: {a.feedback}</p>}
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 capitalize self-start sm:self-center">
+                      {a.submission_status || 'pending'}{a.marks_obtained !== null && a.marks_obtained !== undefined ? ` (${a.marks_obtained}/${a.max_marks})` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'services' && (
+          <div>
+            <h1 className="text-2xl font-bold text-[#142B4A] mb-4">Service Requests</h1>
+            {childExtra.error && <p className="text-red-600 text-sm mb-3">{childExtra.error}</p>}
+            {childExtra.loading ? <div className="bg-white rounded-xl p-10 text-center text-gray-400">Loading requests...</div> : childExtra.services.length === 0 ? (
+              <div className="bg-white rounded-xl p-10 text-center text-gray-400">No service requests</div>
+            ) : (
+              <div className="space-y-3">
+                {childExtra.services.map(s => (
+                  <div key={s.id} className="bg-white rounded-xl shadow-sm p-4 flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold text-[#142B4A]">{s.title}</h3>
+                      <p className="text-xs text-gray-500 capitalize">{s.service_type.replace('_', ' ')} · {new Date(s.created_at).toLocaleDateString()}</p>
+                      {s.review_remarks && <p className="text-xs text-[#B5541A] mt-1">Remarks: {s.review_remarks}</p>}
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 capitalize">{s.status}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'notifications' && (
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <h1 className="text-2xl font-bold text-[#142B4A]">Notifications ({unreadCount} unread)</h1>
+              {unreadCount > 0 && (
+                <button onClick={markAllAsRead} className="inline-flex items-center gap-1 text-xs font-medium text-[#7B1113] hover:underline">
+                  <CheckCheck size={14} /> Mark all read
+                </button>
+              )}
+            </div>
+            {notifications.length === 0 ? (
+              <div className="bg-white rounded-xl p-10 text-center text-gray-400">No notifications</div>
+            ) : (
+              <div className="space-y-2.5">
+                {notifications.map(n => (
+                  <div key={n.id} className={`bg-white rounded-xl p-4 shadow-sm flex items-start justify-between gap-3 ${n.is_read ? '' : 'border-l-4 border-[#B5541A]'}`}>
+                    <div>
+                      <h4 className="font-semibold text-sm text-[#142B4A]">{n.title}</h4>
+                      <p className="text-xs text-gray-600 mt-0.5">{n.message}</p>
+                      <p className="text-xs text-gray-400 mt-1">{new Date(n.created_at).toLocaleString()}</p>
+                    </div>
+                    {!n.is_read && (
+                      <button onClick={() => markAsRead(n.id)} className="inline-flex items-center gap-1 text-xs text-[#7B1113] hover:underline flex-shrink-0">
+                        <Check size={13} /> Mark read
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </main>
     </MainLayout>
