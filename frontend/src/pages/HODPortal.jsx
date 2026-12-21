@@ -3,6 +3,7 @@ import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
 import { BarChart2, Users, GraduationCap, FileText, Bell, AlertTriangle, BookOpen, Calendar } from 'lucide-react'
 import HODAssignmentsMonitoring from '../components/assignments/HODAssignmentsMonitoring'
+import ServiceRequestsAdminPanel from '../components/services/ServiceRequestsAdminPanel'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 
 const tabs = [
@@ -13,6 +14,7 @@ const tabs = [
   { key: 'lowattendance', label: 'Low Attendance', icon: AlertTriangle },
   { key: 'exams', label: 'Examinations', icon: FileText },
   { key: 'assignments', label: 'Assignments', icon: BookOpen },
+  { key: 'services', label: 'Services', icon: BookOpen },
   { key: 'timetable', label: 'Timetable', icon: Calendar },
   { key: 'notices', label: 'Notices', icon: Bell },
 ]
@@ -386,6 +388,7 @@ export default function HODPortal() {
           })()}
 
           {tab === 'assignments' && <HODAssignmentsMonitoring />}
+        {tab === 'services' && <ServiceRequestsAdminPanel />}
 
           {tab === 'timetable' && (
             <>
