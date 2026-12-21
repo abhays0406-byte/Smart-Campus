@@ -97,7 +97,7 @@ export default function Notices() {
   const canModifyNotice = (n) => {
     if (!canPublish) return false
     if (INSTITUTIONAL_MANAGERS.includes(user?.role)) return true
-    if (user?.role === 'hod') return n.department_id === user?.department_id
+    if (user?.role === 'hod') return n.created_by === user?.id || Boolean(n.department_id)
     if (user?.role === 'teacher') return n.created_by === user?.id
     return false
   }
