@@ -41,6 +41,7 @@ export default function StudentServicesTab() {
 
   // Forms
   const [reqForm, setReqForm] = useState({ service_type: 'leave', title: '', description: '' })
+  const [submittingReq, setSubmittingReq] = useState(false)
   const [lfForm, setLfForm] = useState({ item_type: 'lost', title: '', description: '', location: '', incident_date: '' })
 
   const loadTab = useCallback(async () => {
@@ -77,7 +78,9 @@ export default function StudentServicesTab() {
 
   const submitRequest = async (e) => {
     e.preventDefault()
+    if (submittingReq) return
     setError(''); setSuccess('')
+    setSubmittingReq(true)
     try {
       await API.post('/services/requests', reqForm)
       setReqForm({ service_type: reqForm.service_type, title: '', description: '' })
@@ -85,6 +88,8 @@ export default function StudentServicesTab() {
       loadTab()
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to submit request')
+    } finally {
+      setSubmittingReq(false)
     }
   }
 
@@ -217,8 +222,8 @@ export default function StudentServicesTab() {
               placeholder="Provide details..."
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#B5541A] resize-none"
             />
-            <button type="submit" className="inline-flex items-center gap-1.5 bg-[#7B1113] hover:bg-[#5f0d0f] text-white px-4 py-2 rounded-lg text-sm font-medium">
-              <Plus size={15} /> Submit Request
+            <button type="submit" disabled={submittingReq} className="inline-flex items-center gap-1.5 bg-[#7B1113] hover:bg-[#5f0d0f] text-white px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50">
+              <Plus size={15} /> {submittingReq ? 'Submitting...' : 'Submit Request'}
             </button>
           </form>
 
