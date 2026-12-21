@@ -150,6 +150,7 @@ router.get('/', protect, async (req, res) => {
       page,
       limit,
       totalPages: Math.max(1, Math.ceil(total / limit)),
+      viewer_department_id: ctx.department_id,
     })
   } catch {
     res.status(500).json({ message: 'Server error' })

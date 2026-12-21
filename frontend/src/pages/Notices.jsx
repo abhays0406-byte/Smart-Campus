@@ -72,6 +72,7 @@ export default function Notices() {
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [total, setTotal] = useState(0)
+  const [viewerDeptId, setViewerDeptId] = useState(user?.department_id ?? null)
 
   // Modal state
   const [showModal, setShowModal] = useState(false)
@@ -97,8 +98,8 @@ export default function Notices() {
   const canModifyNotice = (n) => {
     if (!canPublish) return false
     if (INSTITUTIONAL_MANAGERS.includes(user?.role)) return true
-    if (user?.role === 'hod') return n.created_by === user?.id || Boolean(n.department_id)
-    if (user?.role === 'teacher') return n.created_by === user?.id
+    if (user?.role === 'hod') return Boolean(viewerDeptId) && n.department_id === viewerDeptId
+    if (user?.role === 'teacher') return n.created_by === user?.id && (!viewerDeptId || n.department_id === viewerDeptId)
     return false
   }
 
@@ -124,6 +125,9 @@ export default function Notices() {
         setNotices(data.notices || [])
         setTotal(data.total || 0)
         setTotalPages(data.totalPages || 1)
+        if (data.viewer_department_id !== undefined) {
+          setViewerDeptId(data.viewer_department_id)
+        }
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load notices')
