@@ -40,7 +40,7 @@ router.get('/children/:studentId/timetable', protect, authorize('parent'), async
     if (!child) return
     const secB1 = child.batch ? `${child.section}-${child.batch}` : null
     const r = await pool.query(
-      `SELECT t.id, t.day, t.start_time, t.end_time, t.subject, t.room, t.section, t.class_type,
+      `SELECT t.id, t.day, t.start_time, t.end_time, t.subject, t.room_number AS room, t.section, t.class_type,
               u.name AS teacher_name
        FROM timetable t
        LEFT JOIN users u ON u.id = t.teacher_id
