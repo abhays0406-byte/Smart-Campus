@@ -3,6 +3,7 @@ import StatCard from '../components/StatCard'
 import AttendanceChart from '../components/AttendanceChart'
 import DepartmentChart from '../components/DepartmentChart'
 import RecentActivity from '../components/RecentActivity'
+import ServiceRequestsAdminPanel from '../components/services/ServiceRequestsAdminPanel'
 import { Users, GraduationCap, TrendingUp, IndianRupee } from 'lucide-react'
 import API from '../services/api'
 
@@ -33,6 +34,9 @@ export default function Dashboard() {
         <DepartmentChart />
       </div>
       <RecentActivity />
+      <div className="mt-6">
+        <ServiceRequestsAdminPanel />
+      </div>
     </main>
   )
 }
