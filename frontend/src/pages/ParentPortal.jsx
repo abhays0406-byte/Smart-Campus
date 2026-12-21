@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { useNotifications } from '../context/useNotifications'
 import { Users, ClipboardList, FileText, IndianRupee, Bell, Calendar, BookOpen, Briefcase, Check, CheckCheck } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
@@ -25,10 +24,24 @@ export default function ParentPortal() {
   const [tab, setTab] = useState('dashboard')
   const [selectedChild, setSelectedChild] = useState(0)
   const [childExtra, setChildExtra] = useState({ timetable: [], assignments: [], services: [], loading: false, error: '' })
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications()
+  const [notifications, setNotifications] = useState([])
+  const unreadCount = notifications.filter(n => !n.is_read).length
+
+  const fetchParentNotifs = () => {
+    API.get('/notifications').then(r => setNotifications(Array.isArray(r.data) ? r.data : [])).catch(() => {})
+  }
+  const markAsRead = async (id) => {
+    await API.patch(`/notifications/${id}/read`)
+    setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n))
+  }
+  const markAllAsRead = async () => {
+    await API.patch('/notifications/read-all')
+    setNotifications(prev => prev.map(n => ({ ...n, is_read: true })))
+  }
 
   useEffect(() => {
     API.get('/portal/parent').then(r => setData(r.data)).catch(() => {})
+    fetchParentNotifs()
   }, [])
 
   const activeChildId = data?.children?.[selectedChild]?.id
