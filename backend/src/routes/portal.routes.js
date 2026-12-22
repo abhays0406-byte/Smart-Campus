@@ -200,7 +200,7 @@ router.get('/hod', protect, async (req, res) => {
 })
 
 // Parent ka data - linked child ki info
-router.get('/parent', protect, async (req, res) => {
+router.get('/parent', protect, authorize('parent'), async (req, res) => {
   try {
     const children = await pool.query(`
       SELECT u.id, u.name, u.email,
@@ -221,7 +221,9 @@ router.get('/parent', protect, async (req, res) => {
       const [cohortAtt, exams, fees, notices] = await Promise.all([
         getStudentCohortAttendance(child.id, child.semester),
         pool.query(`
-          SELECT e.title, e.subject, e.exam_date, e.max_marks, er.marks_obtained
+          SELECT e.title, e.subject, e.exam_date, e.max_marks,
+            CASE WHEN e.results_published = true THEN er.marks_obtained ELSE NULL END AS marks_obtained,
+            e.results_published
           FROM examinations e
           LEFT JOIN exam_results er ON er.exam_id = e.id AND er.student_id = $1
           WHERE e.department_id = $2 AND e.semester = $3
