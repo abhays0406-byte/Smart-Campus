@@ -85,7 +85,7 @@ router.get('/student', protect, authorize('student'), async (req, res) => {
 })
 
 // Teacher ka apna data
-router.get('/teacher', protect, async (req, res) => {
+router.get('/teacher', protect, authorize('teacher', 'hod'), async (req, res) => {
   try {
     const profile = await pool.query(`
       SELECT tp.*, d.name as department, d.code as dept_code

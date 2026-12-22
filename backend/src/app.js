@@ -43,6 +43,7 @@ app.use('/api/courses', require('./routes/courses.routes'));
 app.use('/api/academics', require('./routes/academics.routes'))
 app.use('/api/services', require('./routes/services.routes'))
 app.use('/api/parent', require('./routes/parent.routes'));
+app.use('/api/teacher', require('./routes/teacher.routes'));
 app.use('/api/portal', require('./routes/portal.routes'));
 app.use('/api/notifications', require('./routes/notifications.routes'));
 app.use('/api/assignments', require('./routes/assignments.routes'));
