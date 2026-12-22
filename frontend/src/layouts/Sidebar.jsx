@@ -65,21 +65,21 @@ export default function Sidebar() {
   }
 
   return (
-    <header className="bg-[#7B1113] flex items-center px-4 gap-1 overflow-x-auto flex-shrink-0 h-14">
+    <header className="bg-[#7B1113] flex items-center px-2 sm:px-4 gap-1 overflow-x-auto flex-shrink-0 h-14">
       {/* Logo */}
-      <div className="flex items-center gap-2 pr-4 border-r border-white/20 flex-shrink-0 mr-2">
-        <img src="/images/ITMImage.jpg" alt="ITM" className="h-8 w-auto object-contain rounded" />
-        <h1 className="text-white font-bold text-sm tracking-wide whitespace-nowrap">SMART CAMPUS</h1>
+      <div className="flex items-center gap-1.5 sm:gap-2 pr-2 sm:pr-4 border-r border-white/20 flex-shrink-0 mr-1 sm:mr-2">
+        <img src="/images/ITMImage.jpg" alt="ITM" className="h-7 sm:h-8 w-auto object-contain rounded" />
+        <h1 className="text-white font-bold text-xs sm:text-sm tracking-wide whitespace-nowrap">SMART CAMPUS</h1>
       </div>
 
       {/* Nav Items */}
-      <nav className="flex items-center gap-1 flex-1">
+      <nav className="flex items-center gap-1 flex-1 min-w-0">
         {navItems.map(({ label, icon: Icon, to }) => (
           <NavLink
             key={to}
             to={to}
             className={({ isActive }) =>
-              `flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs whitespace-nowrap transition-colors flex-shrink-0 ${
+              `flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-lg text-xs whitespace-nowrap transition-colors flex-shrink-0 ${
                 isActive
                   ? 'bg-white text-[#7B1113] font-semibold'
                   : 'text-white/70 hover:bg-white/15 hover:text-white'
@@ -95,7 +95,7 @@ export default function Sidebar() {
       {/* Logout */}
       <button
         onClick={logout}
-        className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-white/70 hover:bg-white/15 hover:text-white flex-shrink-0 ml-2 border-l border-white/20 pl-4"
+        className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-lg text-xs text-white/70 hover:bg-white/15 hover:text-white flex-shrink-0 ml-1 sm:ml-2 border-l border-white/20 pl-2 sm:pl-4"
       >
         <LogOut size={15} />
         Logout

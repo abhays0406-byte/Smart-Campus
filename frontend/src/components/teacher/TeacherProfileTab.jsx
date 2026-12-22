@@ -82,9 +82,9 @@ export default function TeacherProfileTab() {
             <p className="text-xs text-gray-500 flex items-center gap-1.5"><User size={13} /> Full Name</p>
             <p className="font-semibold text-gray-900 mt-1">{profile.name}</p>
           </div>
-          <div className="p-3.5 bg-gray-50 rounded-lg">
+          <div className="p-3.5 bg-gray-50 rounded-lg min-w-0">
             <p className="text-xs text-gray-500 flex items-center gap-1.5"><Mail size={13} /> Email</p>
-            <p className="font-semibold text-gray-900 mt-1">{profile.email}</p>
+            <p className="font-semibold text-gray-900 mt-1 break-all">{profile.email}</p>
           </div>
           <div className="p-3.5 bg-gray-50 rounded-lg">
             <p className="text-xs text-gray-500 flex items-center gap-1.5"><Briefcase size={13} /> Employee ID (Read-Only)</p>

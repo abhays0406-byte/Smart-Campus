@@ -193,4 +193,148 @@ router.patch('/profile', protect, authorize('teacher', 'hod'), async (req, res) 
   }
 });
 
+/**
+ * GET /api/teacher/performance
+ * Returns student academic performance analytics strictly scoped to the authenticated
+ * teacher's assigned classes in timetable. Never exposes unpublished examination marks.
+ */
+router.get('/performance', protect, authorize('teacher', 'hod'), async (req, res) => {
+  try {
+    const teacherId = req.user.id;
+    const filterSubject = typeof req.query.subject === 'string' ? req.query.subject.trim() : '';
+
+    const cohortsRes = await pool.query(
+      `SELECT DISTINCT t.department_id, d.name AS department_name, t.semester, t.section, t.subject
+       FROM timetable t
+       LEFT JOIN departments d ON d.id = t.department_id
+       WHERE t.teacher_id = $1
+       ORDER BY t.semester, t.section, t.subject`,
+      [teacherId]
+    );
+
+    const cohorts = cohortsRes.rows.filter(
+      (c) => !filterSubject || c.subject.toLowerCase() === filterSubject.toLowerCase()
+    );
+
+    const subjectAnalytics = [];
+    const studentRows = [];
+
+    for (const c of cohorts) {
+      const baseSection = (c.section || '').replace(/\s*\(?(B1|B2)\)?/i, '').trim();
+      const batchMatch = (c.section || '').match(/\b(B1|B2)\b/i);
+      const batch = batchMatch ? batchMatch[1].toUpperCase() : null;
+
+      const params = [c.department_id, c.semester, c.subject];
+      let sectionClause = '';
+      if (baseSection) {
+        params.push(baseSection);
+        sectionClause = `AND (sp.section = $${params.length} OR sp.section = $${params.length} || ' (' || COALESCE(sp.batch, '') || ')')`;
+      }
+      let batchClause = '';
+      if (batch) {
+        params.push(batch);
+        batchClause = `AND sp.batch = $${params.length}`;
+      }
+
+      const resStudents = await pool.query(
+        `SELECT u.id AS student_id, u.name, sp.roll_number, sp.section, sp.batch,
+                COALESCE(att.total_classes, 0)::int AS total_classes,
+                COALESCE(att.present_classes, 0)::int AS present_classes,
+                CASE WHEN COALESCE(att.total_classes, 0) > 0
+                  THEN ROUND((att.present_classes::numeric / att.total_classes) * 100, 1)::float
+                  ELSE NULL END AS attendance_percentage,
+                COALESCE(ex.exams_count, 0)::int AS published_exams_count,
+                ex.avg_percentage::float AS published_avg_percentage
+         FROM student_profiles sp
+         JOIN users u ON u.id = sp.user_id
+         LEFT JOIN (
+           SELECT a.student_id,
+                  COUNT(*) AS total_classes,
+                  COUNT(*) FILTER (WHERE a.status IN ('present', 'late')) AS present_classes
+           FROM attendance a
+           WHERE LOWER(a.subject) = LOWER($3)
+           GROUP BY a.student_id
+         ) att ON att.student_id = u.id
+         LEFT JOIN (
+           SELECT er.student_id,
+                  COUNT(*) AS exams_count,
+                  ROUND(AVG(CASE WHEN e.max_marks > 0 THEN (er.marks_obtained::numeric / e.max_marks) * 100 ELSE NULL END), 1) AS avg_percentage
+           FROM exam_results er
+           JOIN examinations e ON e.id = er.exam_id
+           WHERE e.results_published = true
+             AND LOWER(e.subject) = LOWER($3)
+             AND er.marks_obtained IS NOT NULL
+           GROUP BY er.student_id
+         ) ex ON ex.student_id = u.id
+         WHERE sp.department_id = $1
+           AND sp.semester = $2
+           ${sectionClause}
+           ${batchClause}
+         ORDER BY sp.roll_number ASC, u.name ASC`,
+        params
+      );
+
+      const students = resStudents.rows.map((st) => {
+        const below75 = st.attendance_percentage !== null && st.attendance_percentage < 75;
+        const weakAcademic = st.published_avg_percentage !== null && st.published_avg_percentage < 40;
+        return {
+          ...st,
+          subject: c.subject,
+          semester: c.semester,
+          cohort_section: c.section,
+          below_75: below75,
+          weak_academic: weakAcademic,
+        };
+      });
+
+      const withAtt = students.filter((s) => s.attendance_percentage !== null);
+      const withEx = students.filter((s) => s.published_avg_percentage !== null);
+
+      subjectAnalytics.push({
+        department_id: c.department_id,
+        department_name: c.department_name,
+        semester: c.semester,
+        section: c.section,
+        subject: c.subject,
+        student_count: students.length,
+        attendance_recorded_count: withAtt.length,
+        avg_attendance: withAtt.length
+          ? Number((withAtt.reduce((a, b) => a + b.attendance_percentage, 0) / withAtt.length).toFixed(1))
+          : null,
+        below_75_count: students.filter((s) => s.below_75).length,
+        published_exam_students_count: withEx.length,
+        avg_published_marks: withEx.length
+          ? Number((withEx.reduce((a, b) => a + b.published_avg_percentage, 0) / withEx.length).toFixed(1))
+          : null,
+        weak_performance_count: students.filter((s) => s.weak_academic).length,
+      });
+
+      studentRows.push(...students);
+    }
+
+    const allWithAtt = studentRows.filter((s) => s.attendance_percentage !== null);
+    const allWithEx = studentRows.filter((s) => s.published_avg_percentage !== null);
+
+    res.json({
+      subjects: subjectAnalytics,
+      students: studentRows,
+      summary: {
+        total_cohorts: subjectAnalytics.length,
+        total_records: studentRows.length,
+        below_75_count: studentRows.filter((s) => s.below_75).length,
+        weak_performance_count: studentRows.filter((s) => s.weak_academic).length,
+        avg_attendance: allWithAtt.length
+          ? Number((allWithAtt.reduce((a, b) => a + b.attendance_percentage, 0) / allWithAtt.length).toFixed(1))
+          : null,
+        avg_published_marks: allWithEx.length
+          ? Number((allWithEx.reduce((a, b) => a + b.published_avg_percentage, 0) / allWithEx.length).toFixed(1))
+          : null,
+      },
+    });
+  } catch (err) {
+    console.error('GET /api/teacher/performance error:', err);
+    res.status(500).json({ message: 'Failed to load student performance analytics' });
+  }
+});
+
 module.exports = router;
