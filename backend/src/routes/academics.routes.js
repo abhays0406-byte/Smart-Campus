@@ -664,6 +664,65 @@ router.get('/staff/subjects', protect, authorize(...STAFF_ROLES), async (req, re
   }
 })
 
+router.get('/staff/resources', protect, authorize(...STAFF_ROLES), async (req, res) => {
+  const departmentId = parsePositiveInt(req.query.department_id)
+  const semester = parseSemester(req.query.semester)
+  const subject = typeof req.query.subject === 'string' ? req.query.subject.trim() : ''
+
+  if (!departmentId || !semester || !subject) {
+    return res.status(400).json({ message: 'department_id, semester, and subject are required' })
+  }
+
+  try {
+    const allowed = await isStaffAuthorizedForAcademic(req.user, { departmentId, semester, subject })
+    if (!allowed) {
+      return res.status(403).json({ message: 'Not authorized to access resources for this subject' })
+    }
+
+    const [sylRes, matRes, qRes, paperRes] = await Promise.all([
+      pool.query(
+        `SELECT id, department_id, semester, subject, unit_number, title, topics, status, completed_at, updated_at
+         FROM syllabus_units
+         WHERE department_id = $1 AND semester = $2 AND subject = $3
+         ORDER BY unit_number ASC`,
+        [departmentId, semester, subject]
+      ),
+      pool.query(
+        `SELECT id, department_id, semester, subject, unit_number, title, description, material_type,
+                external_url, file_name, mime_type, file_size, (file_data IS NOT NULL) AS has_file, created_at
+         FROM study_materials
+         WHERE department_id = $1 AND semester = $2 AND subject = $3
+         ORDER BY unit_number ASC NULLS LAST, created_at DESC`,
+        [departmentId, semester, subject]
+      ),
+      pool.query(
+        `SELECT id, department_id, semester, subject, unit_number, question_text, answer_hint, marks, priority, created_at
+         FROM important_questions
+         WHERE department_id = $1 AND semester = $2 AND subject = $3
+         ORDER BY unit_number ASC NULLS LAST, created_at DESC`,
+        [departmentId, semester, subject]
+      ),
+      pool.query(
+        `SELECT id, department_id, semester, subject, title, exam_year, exam_type, file_name, mime_type, file_size, created_at
+         FROM previous_year_papers
+         WHERE department_id = $1 AND semester = $2 AND subject = $3
+         ORDER BY exam_year DESC, created_at DESC`,
+        [departmentId, semester, subject]
+      ),
+    ])
+
+    res.json({
+      syllabus_units: sylRes.rows,
+      study_materials: matRes.rows,
+      important_questions: qRes.rows,
+      previous_year_papers: paperRes.rows,
+    })
+  } catch (err) {
+    console.error('GET /api/academics/staff/resources error:', err)
+    res.status(500).json({ message: 'Server error' })
+  }
+})
+
 router.post('/staff/syllabus', protect, authorize(...STAFF_ROLES), async (req, res) => {
   const parsed = syllabusCreateSchema.safeParse(req.body || {})
   if (!parsed.success) {

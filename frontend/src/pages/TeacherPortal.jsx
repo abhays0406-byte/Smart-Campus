@@ -1,18 +1,30 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { Users, ClipboardList, Calendar, Bell, CheckCircle, XCircle, Clock, Save, BookOpen } from 'lucide-react'
+import { Users, ClipboardList, Calendar, Bell, CheckCircle, XCircle, Clock, Save, BookOpen, GraduationCap, UserCircle, BellRing, FolderOpen, BarChart3 } from 'lucide-react'
 import TeacherAssignmentsTab from '../components/assignments/TeacherAssignmentsTab'
+import TeacherClassesTab from '../components/teacher/TeacherClassesTab'
+import TeacherProfileTab from '../components/teacher/TeacherProfileTab'
+import TeacherResourcesTab from '../components/teacher/TeacherResourcesTab'
+import TeacherPerformanceTab from '../components/teacher/TeacherPerformanceTab'
+import StudentNotificationsCard from '../components/student/StudentNotificationsCard'
+import Examinations from './Examinations'
 import { decorateClass, todayWeekday, nowMinutes, toMinutes } from '../components/student/timetableUtils'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 const tabs = [
   { key: 'dashboard', label: 'Dashboard', icon: Users },
+  { key: 'classes', label: 'Classes & Students', icon: GraduationCap },
+  { key: 'resources', label: 'Academic Resources', icon: FolderOpen },
+  { key: 'performance', label: 'Student Performance', icon: BarChart3 },
   { key: 'attendance', label: 'Mark Attendance', icon: ClipboardList },
   { key: 'assignments', label: 'Assignments', icon: BookOpen },
+  { key: 'exams', label: 'Exams & Marks', icon: ClipboardList },
   { key: 'timetable', label: 'My Timetable', icon: Calendar },
   { key: 'notices', label: 'Notices', icon: Bell },
+  { key: 'notifications', label: 'Notifications', icon: BellRing },
+  { key: 'profile', label: 'Profile', icon: UserCircle },
 ]
 
 export default function TeacherPortal() {
@@ -275,6 +287,23 @@ export default function TeacherPortal() {
             </div>
           </>
         )}
+
+        {tab === 'classes' && <TeacherClassesTab />}
+
+        {tab === 'resources' && <TeacherResourcesTab />}
+
+        {tab === 'performance' && <TeacherPerformanceTab />}
+
+        {tab === 'exams' && <Examinations />}
+
+        {tab === 'notifications' && (
+          <>
+            <h1 className="text-2xl font-bold text-[#7B1113] mb-6">Notifications</h1>
+            <StudentNotificationsCard />
+          </>
+        )}
+
+        {tab === 'profile' && <TeacherProfileTab />}
       </main>
     </MainLayout>
   )
