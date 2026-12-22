@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { Users, ClipboardList, FileText, IndianRupee, Bell, Calendar, BookOpen, Briefcase, Check, CheckCheck } from 'lucide-react'
+import { Users, ClipboardList, FileText, IndianRupee, Bell, Calendar, BookOpen, Briefcase, Check, CheckCheck, Download, AlertTriangle } from 'lucide-react'
+import { jsPDF } from 'jspdf'
+import autoTable from 'jspdf-autotable'
 import { useNavigate } from 'react-router-dom'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 
@@ -23,7 +25,7 @@ export default function ParentPortal() {
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('dashboard')
   const [selectedChild, setSelectedChild] = useState(0)
-  const [childExtra, setChildExtra] = useState({ timetable: [], assignments: [], services: [], loading: false, error: '' })
+  const [childExtra, setChildExtra] = useState({ timetable: [], assignments: [], services: [], exams: [], fees: { payments: [] }, loading: false, error: '' })
   const [overview, setOverview] = useState(null)
   const [notifications, setNotifications] = useState([])
   const unreadCount = notifications.filter(n => !n.is_read).length
@@ -57,13 +59,14 @@ export default function ParentPortal() {
   }, [activeChildId, tab])
 
   useEffect(() => {
-    if (!activeChildId || !['timetable', 'assignments', 'services'].includes(tab)) return
+    if (!activeChildId || !['timetable', 'assignments', 'services', 'results', 'fees'].includes(tab)) return
+    const endpoint = tab === 'results' ? 'exams' : tab
     let active = true
-    setChildExtra({ timetable: [], assignments: [], services: [], loading: true, error: '' })
-    API.get(`/parent/children/${activeChildId}/${tab}`)
+    setChildExtra({ timetable: [], assignments: [], services: [], exams: [], fees: { payments: [] }, loading: true, error: '' })
+    API.get(`/parent/children/${activeChildId}/${endpoint}`)
       .then(r => {
         if (!active) return
-        setChildExtra(prev => ({ ...prev, [tab]: r.data || [], loading: false }))
+        setChildExtra(prev => ({ ...prev, [endpoint]: r.data || (endpoint === 'fees' ? { payments: [] } : []), loading: false }))
       })
       .catch(err => {
         if (!active) return
@@ -93,6 +96,42 @@ export default function ParentPortal() {
 
   const theoryAttendance = child.attendance.filter(a => a.class_type !== 'practical')
   const practicalAttendance = child.attendance.filter(a => a.class_type === 'practical')
+
+  const totalAttClasses = child.attendance.reduce((s, a) => s + Number(a.total || 0), 0)
+  const totalPresentClasses = child.attendance.reduce((s, a) => s + Number(a.present || 0), 0)
+  const classesNeeded75 = totalAttClasses > 0 ? Math.max(0, Math.ceil(3 * totalAttClasses - 4 * totalPresentClasses)) : 0
+  const classesCanMiss75 = totalAttClasses > 0 ? Math.max(0, Math.floor((4 * totalPresentClasses - 3 * totalAttClasses) / 3)) : 0
+  const pendingFeesTotal = child.fees.reduce((a, b) => a + parseFloat(b.pending || 0), 0)
+
+  const riskAlerts = []
+  if (totalAttClasses > 0 && overallAttendance < 75) {
+    riskAlerts.push({ level: 'High', text: `Attendance is ${overallAttendance}% (below 75%). Need ${classesNeeded75} more classes.` })
+  }
+  if (pendingFeesTotal > 0) {
+    riskAlerts.push({ level: 'Medium', text: `Pending fee balance of ₹${pendingFeesTotal.toLocaleString()}.` })
+  }
+  if (overview?.pending_assignments?.length > 0) {
+    riskAlerts.push({ level: 'Medium', text: `${overview.pending_assignments.length} pending assignment(s).` })
+  }
+  if (overview?.upcoming_exams?.length > 0) {
+    riskAlerts.push({ level: 'Info', text: `${overview.upcoming_exams.length} upcoming examination(s) scheduled.` })
+  }
+
+  const downloadParentReceipt = (p) => {
+    const doc = new jsPDF()
+    doc.setFontSize(16)
+    doc.text('Smart Campus — Fee Receipt', 14, 20)
+    doc.setFontSize(10)
+    doc.text(`Receipt No: ${p.receipt_no}`, 14, 30)
+    doc.text(`Student: ${child.name} (${child.roll_number})`, 14, 36)
+    doc.text(`Date: ${new Date(p.payment_date).toLocaleDateString()}`, 14, 42)
+    autoTable(doc, {
+      startY: 50,
+      head: [['Academic Year', 'Semester', 'Mode', 'Amount Paid']],
+      body: [[p.academic_year || '—', `Sem ${p.semester || child.semester}`, String(p.payment_mode || '').toUpperCase(), `Rs. ${Number(p.amount_paid).toLocaleString()}`]],
+    })
+    doc.save(`fee-receipt-${p.receipt_no}.pdf`)
+  }
 
   const attendanceChartData = child.attendance.map(a => ({
     subject: (a.subject.length > 8 ? a.subject.slice(0, 8) + '..' : a.subject)
@@ -151,6 +190,18 @@ export default function ParentPortal() {
                 <p className="text-2xl font-bold text-red-500 mt-1">₹{child.fees.reduce((a, b) => a + parseFloat(b.pending || 0), 0).toLocaleString()}</p>
               </div>
             </div>
+            {riskAlerts.length > 0 && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-5 space-y-1.5">
+                <div className="flex items-center gap-2 text-amber-800 font-semibold text-xs">
+                  <AlertTriangle size={14} /> Academic & Fee Alerts
+                </div>
+                {riskAlerts.map((al, i) => (
+                  <p key={i} className="text-xs text-amber-900">
+                    <span className="font-semibold">[{al.level}]</span> {al.text}
+                  </p>
+                ))}
+              </div>
+            )}
             {overview && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
                 <div className="bg-white rounded-xl shadow-sm p-5">
@@ -307,6 +358,43 @@ export default function ParentPortal() {
                 </tbody>
               </table>
               {child.fees.length === 0 && <p className="text-center text-gray-400 py-10">No fee records</p>}
+            </div>
+            <div className="bg-white rounded-xl shadow-sm overflow-x-auto mt-6">
+              <div className="px-5 py-4 border-b border-gray-100">
+                <h2 className="font-semibold text-[#142B4A] text-sm">Payment History & Receipts</h2>
+              </div>
+              {childExtra.loading ? (
+                <p className="text-center text-gray-400 py-8 text-sm">Loading payments...</p>
+              ) : (childExtra.fees?.payments || []).length === 0 ? (
+                <p className="text-center text-gray-400 py-8 text-sm">No payment receipts found</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-gray-500 text-xs">
+                    <tr>
+                      <th className="px-4 py-3 text-left">Receipt No</th>
+                      <th className="px-4 py-3 text-left">Date</th>
+                      <th className="px-4 py-3 text-left">Mode</th>
+                      <th className="px-4 py-3 text-left">Amount</th>
+                      <th className="px-4 py-3 text-right">Receipt</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {childExtra.fees.payments.map(p => (
+                      <tr key={p.id}>
+                        <td className="px-4 py-3 font-medium text-[#142B4A]">{p.receipt_no}</td>
+                        <td className="px-4 py-3 text-gray-600">{new Date(p.payment_date).toLocaleDateString()}</td>
+                        <td className="px-4 py-3 uppercase text-xs">{p.payment_mode}</td>
+                        <td className="px-4 py-3 text-emerald-700 font-medium">₹{Number(p.amount_paid).toLocaleString()}</td>
+                        <td className="px-4 py-3 text-right">
+                          <button onClick={() => downloadParentReceipt(p)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#7B1113] text-white text-xs">
+                            <Download size={12} /> PDF
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </>
         )}
