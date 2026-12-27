@@ -121,7 +121,7 @@ router.get('/teacher', protect, authorize('teacher', 'hod'), async (req, res) =>
 })
 
 // HOD ka data
-router.get('/hod', protect, async (req, res) => {
+router.get('/hod', protect, authorize('hod'), async (req, res) => {
   try {
     const profile = await pool.query(`
       SELECT tp.*, d.name as department, d.code as dept_code, d.id as dept_id
