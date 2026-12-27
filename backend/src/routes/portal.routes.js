@@ -250,8 +250,18 @@ router.get('/parent', protect, authorize('parent'), async (req, res) => {
 })
 
 // Dean ka data
-router.get('/dean', protect, async (req, res) => {
+router.get('/dean', protect, authorize('dean'), async (req, res) => {
   try {
+    const assignedRes = await pool.query(
+      `SELECT department_id FROM dean_departments WHERE dean_id = $1`,
+      [req.user.id]
+    )
+    let allowedDeptIds = assignedRes.rows.map(r => r.department_id)
+    if (allowedDeptIds.length === 0) {
+      const allDepts = await pool.query(`SELECT id FROM departments ORDER BY id`)
+      allowedDeptIds = allDepts.rows.map(r => r.id)
+    }
+
     const [depts, students, teachers, attendance, lowAtt, exams, notices, teacherAttendance] = await Promise.all([
       pool.query(`
         SELECT d.id, d.name, d.code,
@@ -262,33 +272,36 @@ router.get('/dean', protect, async (req, res) => {
         LEFT JOIN student_profiles sp ON sp.department_id = d.id
         LEFT JOIN teacher_profiles tp ON tp.department_id = d.id
         LEFT JOIN attendance a ON a.department_id = d.id AND a.date >= CURRENT_DATE - INTERVAL '30 days'
+        WHERE d.id = ANY($1)
         GROUP BY d.id ORDER BY d.name
-      `),
-      pool.query('SELECT COUNT(*) FROM student_profiles'),
-      pool.query('SELECT COUNT(*) FROM teacher_profiles'),
+      `, [allowedDeptIds]),
+      pool.query('SELECT COUNT(*) FROM student_profiles WHERE department_id = ANY($1)', [allowedDeptIds]),
+      pool.query('SELECT COUNT(*) FROM teacher_profiles WHERE department_id = ANY($1)', [allowedDeptIds]),
       pool.query(`
         SELECT ROUND(COUNT(*) FILTER (WHERE status='present') * 100.0 / NULLIF(COUNT(*),0),1) as percentage
-        FROM attendance WHERE date >= CURRENT_DATE - INTERVAL '30 days'
-      `),
+        FROM attendance WHERE department_id = ANY($1) AND date >= CURRENT_DATE - INTERVAL '30 days'
+      `, [allowedDeptIds]),
       pool.query(`
         SELECT d.name as department, d.code, COUNT(*) as count
         FROM student_profiles sp
         JOIN departments d ON d.id = sp.department_id
         JOIN attendance a ON a.student_id = sp.user_id
-        WHERE a.date >= CURRENT_DATE - INTERVAL '30 days'
+        WHERE sp.department_id = ANY($1) AND a.date >= CURRENT_DATE - INTERVAL '30 days'
         GROUP BY d.id, d.name, d.code
         HAVING ROUND(COUNT(*) FILTER (WHERE a.status='present') * 100.0 / NULLIF(COUNT(*),0),1) < 75
-      `),
+      `, [allowedDeptIds]),
       pool.query(`
-        SELECT e.*, d.code as dept_code,
+        SELECT e.id, e.department_id, e.semester, e.title, e.subject, e.exam_date, e.start_time, e.end_time,
+               e.max_marks, e.exam_type, e.results_published, d.code as dept_code,
           COUNT(er.id) as results_entered,
           (SELECT COUNT(*) FROM student_profiles sp2 WHERE sp2.department_id = e.department_id AND sp2.semester = e.semester) as total_students
         FROM examinations e
         JOIN departments d ON d.id = e.department_id
         LEFT JOIN exam_results er ON er.exam_id = e.id
+        WHERE e.department_id = ANY($1)
         GROUP BY e.id, d.code
         ORDER BY e.exam_date DESC LIMIT 10
-      `),
+      `, [allowedDeptIds]),
       fetchVisibleNoticesForUser(req.user, 10),
       pool.query(`
         SELECT u.id, u.name, u.email, tp.employee_id, tp.designation, tp.phone,
@@ -300,9 +313,10 @@ router.get('/dean', protect, async (req, res) => {
         JOIN teacher_profiles tp ON tp.user_id = u.id
         JOIN departments d ON d.id = tp.department_id
         LEFT JOIN attendance a ON a.marked_by = u.id
+        WHERE tp.department_id = ANY($1)
         GROUP BY u.id, u.name, u.email, tp.employee_id, tp.designation, tp.phone, d.name, d.code
         ORDER BY d.code, tp.employee_id
-      `)
+      `, [allowedDeptIds])
     ])
 
     res.json({

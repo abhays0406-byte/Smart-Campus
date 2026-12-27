@@ -1,318 +1,112 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { BarChart2, Users, FileText, Bell, AlertTriangle, BookOpen, UserCheck } from 'lucide-react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
+import {
+  BarChart2, Building2, UserCheck, Users, GraduationCap,
+  BookOpen, FileText, Calendar, FileCheck, Bell,
+  FileSpreadsheet, BellRing, UserCircle
+} from 'lucide-react'
+import DeanDashboardTab from '../components/dean/DeanDashboardTab'
+import DeanDepartmentsTab from '../components/dean/DeanDepartmentsTab'
+import DeanHODsTab from '../components/dean/DeanHODsTab'
+import DeanFacultyTab from '../components/dean/DeanFacultyTab'
+import DeanStudentsTab from '../components/dean/DeanStudentsTab'
+import DeanAcademicsTab from '../components/dean/DeanAcademicsTab'
+import DeanExamsTab from '../components/dean/DeanExamsTab'
+import DeanTimetableTab from '../components/dean/DeanTimetableTab'
+import DeanLeavesTab from '../components/dean/DeanLeavesTab'
+import DeanReportsTab from '../components/dean/DeanReportsTab'
+import DeanProfileTab from '../components/dean/DeanProfileTab'
+import Notices from './Notices'
+import StudentNotificationsCard from '../components/student/StudentNotificationsCard'
 
 const tabs = [
   { key: 'dashboard', label: 'Dashboard', icon: BarChart2 },
-  { key: 'departments', label: 'Departments', icon: BookOpen },
-  { key: 'teachers', label: 'Teachers', icon: UserCheck },
-  { key: 'attendance', label: 'Attendance', icon: Users },
+  { key: 'departments', label: 'Departments', icon: Building2 },
+  { key: 'hods', label: 'HODs', icon: UserCheck },
+  { key: 'faculty', label: 'Faculty', icon: Users },
+  { key: 'students', label: 'Students', icon: GraduationCap },
+  { key: 'academics', label: 'Academics', icon: BookOpen },
   { key: 'exams', label: 'Examinations', icon: FileText },
+  { key: 'timetable', label: 'Timetable', icon: Calendar },
+  { key: 'leaves', label: 'Leaves & Approvals', icon: FileCheck },
   { key: 'notices', label: 'Notices', icon: Bell },
+  { key: 'reports', label: 'Reports', icon: FileSpreadsheet },
+  { key: 'notifications', label: 'Notifications', icon: BellRing },
+  { key: 'profile', label: 'Profile', icon: UserCircle },
 ]
 
 export default function DeanDashboard() {
-  const [data, setData] = useState(null)
+  const [dashData, setDashData] = useState(null)
   const [tab, setTab] = useState('dashboard')
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    API.get('/portal/dean').then(r => setData(r.data)).catch(() => {
-      setData({ stats: { total_students: 0, total_teachers: 0, total_departments: 0, attendance: 0 }, departments: [], teachers: [], lowAttDepts: [], exams: [], notices: [] })
-    })
+    API.get('/dean/dashboard')
+      .then((res) => setDashData(res.data))
+      .catch((err) => setError(err.response?.data?.message || 'Failed to load Dean Portal'))
   }, [])
 
-  if (!data) return <div className="flex h-screen items-center justify-center bg-[#F5F7FA]"><div className="text-[#142B4A] font-medium">Loading...</div></div>
+  if (error) {
+    return (
+      <MainLayout>
+        <div className="p-6 text-center text-red-600 font-medium">{error}</div>
+      </MainLayout>
+    )
+  }
 
-  const deptAttChart = data.departments.map(d => ({
-    dept: d.code,
-    attendance: parseFloat(d.attendance) || 0,
-    students: parseInt(d.students)
-  }))
+  if (!dashData) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-[#F5F7FA]">
+        <div className="text-[#7B1113] font-medium">Loading...</div>
+      </div>
+    )
+  }
+
+  const departments = dashData.departments || []
 
   return (
     <MainLayout>
-      <main className="p-6">
+      <main className="p-4 sm:p-6">
         <div className="flex gap-1 mb-6 bg-white rounded-xl shadow-sm p-1.5 overflow-x-auto">
           {tabs.map(({ key, label, icon: Icon }) => (
-            <button key={key} onClick={() => setTab(key)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors flex-shrink-0 ${tab === key ? 'bg-[#142B4A] text-white' : 'text-gray-500 hover:bg-gray-100'}`}>
-              <Icon size={14} />{label}
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors flex-shrink-0 ${
+                tab === key ? 'bg-[#7B1113] text-white' : 'text-gray-500 hover:bg-gray-100'
+              }`}
+            >
+              <Icon size={14} />
+              {label}
+              {key === 'leaves' && (dashData?.stats?.pending_approvals_count || 0) > 0 && (
+                <span className="ml-1 bg-[#B5541A] text-white text-[10px] px-1.5 py-0.5 rounded-full">
+                  {dashData.stats.pending_approvals_count}
+                </span>
+              )}
             </button>
           ))}
         </div>
 
-          {/* DASHBOARD */}
-          {tab === 'dashboard' && (
-            <>
-              <div className="mb-6">
-                <h1 className="text-2xl font-bold text-[#142B4A]">Dean Dashboard</h1>
-                <p className="text-gray-500 text-sm mt-0.5">Academic Overview</p>
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                <div className="bg-white rounded-xl shadow-sm p-5">
-                  <p className="text-gray-500 text-xs">Total Students</p>
-                  <p className="text-3xl font-bold text-[#142B4A] mt-1">{data.stats.total_students}</p>
-                </div>
-                <div className="bg-white rounded-xl shadow-sm p-5">
-                  <p className="text-gray-500 text-xs">Total Teachers</p>
-                  <p className="text-3xl font-bold text-[#14B8A6] mt-1">{data.stats.total_teachers}</p>
-                </div>
-                <div className="bg-white rounded-xl shadow-sm p-5">
-                  <p className="text-gray-500 text-xs">Departments</p>
-                  <p className="text-3xl font-bold text-[#142B4A] mt-1">{data.stats.total_departments}</p>
-                </div>
-                <div className="bg-white rounded-xl shadow-sm p-5">
-                  <p className="text-gray-500 text-xs">Overall Attendance</p>
-                  <p className={`text-3xl font-bold mt-1 ${data.stats.attendance >= 75 ? 'text-green-600' : 'text-red-500'}`}>{data.stats.attendance}%</p>
-                </div>
-              </div>
-
-              {/* Dept Attendance Chart */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
-                <div className="bg-white rounded-xl shadow-sm p-5">
-                  <h2 className="font-semibold text-[#142B4A] mb-4">Dept-wise Attendance (30 days)</h2>
-                  <ResponsiveContainer width="100%" height={200}>
-                    <BarChart data={deptAttChart}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                      <XAxis dataKey="dept" tick={{ fontSize: 11 }} />
-                      <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11 }} />
-                      <Tooltip formatter={v => `${v}%`} />
-                      <Bar dataKey="attendance" radius={[6, 6, 0, 0]}>
-                        {deptAttChart.map((e, i) => <Cell key={i} fill={e.attendance >= 75 ? '#16A34A' : '#EF4444'} />)}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-
-                <div className="bg-white rounded-xl shadow-sm p-5">
-                  <h2 className="font-semibold text-[#142B4A] mb-4">Dept-wise Students</h2>
-                  <ResponsiveContainer width="100%" height={200}>
-                    <BarChart data={deptAttChart}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                      <XAxis dataKey="dept" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Bar dataKey="students" fill="#142B4A" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              {/* Recent Notices */}
-              <div className="bg-white rounded-xl shadow-sm p-5">
-                <h2 className="font-semibold text-[#142B4A] mb-4">Recent Notices</h2>
-                {data.notices.slice(0,3).length === 0 ? <p className="text-gray-400 text-sm">No notices</p> : (
-                  <div className="space-y-3">
-                    {data.notices.slice(0,3).map(n => (
-                      <div key={n.id} className="border-l-4 border-[#14B8A6] pl-4">
-                        <p className="font-medium text-[#142B4A] text-sm">{n.title}</p>
-                        <p className="text-gray-500 text-xs mt-0.5">{n.content?.slice(0,80)}...</p>
-                        <p className="text-gray-400 text-xs mt-1">{new Date(n.created_at).toLocaleDateString()}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-
-          {/* TEACHERS */}
-          {tab === 'teachers' && (
-            <>
-              <h1 className="text-2xl font-bold text-[#142B4A] mb-6">Teachers ({data.teachers?.length || 0})</h1>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-5">
-                <div className="bg-white rounded-xl shadow-sm p-4">
-                  <p className="text-gray-500 text-xs">Total Teachers</p>
-                  <p className="text-2xl font-bold text-[#142B4A] mt-1">{data.teachers?.length || 0}</p>
-                </div>
-                <div className="bg-white rounded-xl shadow-sm p-4">
-                  <p className="text-gray-500 text-xs">Marked Today</p>
-                  <p className="text-2xl font-bold text-green-600 mt-1">{data.teachers?.filter(t => parseInt(t.today_marked) > 0).length || 0}</p>
-                </div>
-                <div className="bg-white rounded-xl shadow-sm p-4">
-                  <p className="text-gray-500 text-xs">Pending Today</p>
-                  <p className="text-2xl font-bold text-yellow-500 mt-1">{data.teachers?.filter(t => parseInt(t.today_marked) === 0).length || 0}</p>
-                </div>
-                <div className="bg-white rounded-xl shadow-sm p-4">
-                  <p className="text-gray-500 text-xs">Total Classes (30d)</p>
-                  <p className="text-2xl font-bold text-[#14B8A6] mt-1">{data.teachers?.reduce((a, t) => a + parseInt(t.monthly_classes || 0), 0) || 0}</p>
-                </div>
-              </div>
-              <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-[#F5F7FA] border-b border-gray-200">
-                    <tr>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">#</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Name</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Employee ID</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Department</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Designation</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Total Classes</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">This Month</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Today</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {data.teachers?.map((t, i) => (
-                      <tr key={t.id} className="hover:bg-[#F5F7FA]">
-                        <td className="px-5 py-3 text-gray-400">{i + 1}</td>
-                        <td className="px-5 py-3">
-                          <p className="font-medium text-[#142B4A]">{t.name}</p>
-                          <p className="text-xs text-gray-400">{t.email}</p>
-                        </td>
-                        <td className="px-5 py-3 font-mono text-[#14B8A6]">{t.employee_id}</td>
-                        <td className="px-5 py-3"><span className="bg-[#142B4A]/10 text-[#142B4A] px-2 py-0.5 rounded text-xs">{t.dept_code}</span></td>
-                        <td className="px-5 py-3 text-gray-600">{t.designation}</td>
-                        <td className="px-5 py-3 text-gray-600">{t.total_classes || 0}</td>
-                        <td className="px-5 py-3 text-gray-600">{t.monthly_classes || 0}</td>
-                        <td className="px-5 py-3">
-                          {parseInt(t.today_marked) > 0
-                            ? <span className="bg-green-100 text-green-700 px-2.5 py-1 rounded-full text-xs font-medium">✓ Marked</span>
-                            : <span className="bg-yellow-100 text-yellow-700 px-2.5 py-1 rounded-full text-xs font-medium">Pending</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {(!data.teachers || data.teachers.length === 0) && <p className="text-center text-gray-400 py-10">No teachers found</p>}
-              </div>
-            </>
-          )}
-
-          {/* DEPARTMENTS */}
-          {tab === 'departments' && (
-            <>
-              <h1 className="text-2xl font-bold text-[#142B4A] mb-6">Department Overview</h1>
-              <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-[#F5F7FA] border-b border-gray-200">
-                    <tr>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Department</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Code</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Students</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Teachers</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Attendance (30d)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {data.departments.map((d, i) => (
-                      <tr key={i} className="hover:bg-[#F5F7FA]">
-                        <td className="px-5 py-3 font-medium text-[#142B4A]">{d.name}</td>
-                        <td className="px-5 py-3"><span className="bg-[#142B4A]/10 text-[#142B4A] px-2.5 py-1 rounded-full text-xs font-medium">{d.code}</span></td>
-                        <td className="px-5 py-3 text-gray-600">{d.students}</td>
-                        <td className="px-5 py-3 text-gray-600">{d.teachers}</td>
-                        <td className="px-5 py-3">
-                          <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${parseFloat(d.attendance) >= 75 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>
-                            {d.attendance || 0}%
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-
-          {/* ATTENDANCE */}
-          {tab === 'attendance' && (
-            <>
-              <h1 className="text-2xl font-bold text-[#142B4A] mb-6">Attendance Overview</h1>
-              <div className="bg-white rounded-xl shadow-sm p-5 mb-5">
-                <h2 className="font-semibold text-[#142B4A] mb-4">Department-wise Attendance</h2>
-                <ResponsiveContainer width="100%" height={250}>
-                  <BarChart data={deptAttChart}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                    <XAxis dataKey="dept" tick={{ fontSize: 12 }} />
-                    <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 12 }} />
-                    <Tooltip formatter={v => `${v}%`} />
-                    <Bar dataKey="attendance" radius={[6, 6, 0, 0]}>
-                      {deptAttChart.map((e, i) => <Cell key={i} fill={e.attendance >= 75 ? '#16A34A' : '#EF4444'} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-              {data.lowAttDepts.length > 0 && (
-                <div className="bg-red-50 border border-red-200 rounded-xl p-5">
-                  <div className="flex items-center gap-2 mb-3">
-                    <AlertTriangle size={18} className="text-red-500" />
-                    <h2 className="font-semibold text-red-700">Departments with Low Attendance</h2>
-                  </div>
-                  <div className="space-y-2">
-                    {data.lowAttDepts.map((d, i) => (
-                      <div key={i} className="flex items-center justify-between bg-white rounded-lg px-4 py-2">
-                        <span className="font-medium text-[#142B4A]">{d.department} ({d.code})</span>
-                        <span className="bg-red-100 text-red-600 px-2.5 py-1 rounded-full text-xs font-medium">Low Attendance</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* EXAMS */}
-          {tab === 'exams' && (
-            <>
-              <h1 className="text-2xl font-bold text-[#142B4A] mb-6">Examinations</h1>
-              <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-[#F5F7FA] border-b border-gray-200">
-                    <tr>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Title</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Dept</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Subject</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Sem</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Date</th>
-                      <th className="text-left px-5 py-3 text-gray-500 font-medium">Results</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {data.exams.map((e, i) => (
-                      <tr key={i} className="hover:bg-[#F5F7FA]">
-                        <td className="px-5 py-3 font-medium text-[#142B4A]">{e.title}</td>
-                        <td className="px-5 py-3"><span className="bg-[#142B4A]/10 text-[#142B4A] px-2 py-0.5 rounded text-xs">{e.dept_code}</span></td>
-                        <td className="px-5 py-3 text-gray-600">{e.subject}</td>
-                        <td className="px-5 py-3 text-gray-600">Sem {e.semester}</td>
-                        <td className="px-5 py-3 text-gray-600">{new Date(e.exam_date).toLocaleDateString()}</td>
-                        <td className="px-5 py-3">
-                          <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${parseInt(e.results_entered) > 0 ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
-                            {e.results_entered}/{e.total_students} entered
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {data.exams.length === 0 && <p className="text-center text-gray-400 py-10">No exams found</p>}
-              </div>
-            </>
-          )}
-
-          {/* NOTICES */}
-          {tab === 'notices' && (
-            <>
-              <h1 className="text-2xl font-bold text-[#142B4A] mb-6">Notices</h1>
-              <div className="space-y-4">
-                {data.notices.map(n => (
-                  <div key={n.id} className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#14B8A6]">
-                    <div className="flex items-center justify-between mb-1">
-                      <h3 className="font-semibold text-[#142B4A]">{n.title}</h3>
-                      <span className="text-xs text-gray-400 capitalize bg-gray-100 px-2 py-0.5 rounded">{n.target_role}</span>
-                    </div>
-                    <p className="text-gray-600 text-sm mt-1">{n.content}</p>
-                    <p className="text-gray-400 text-xs mt-2">{new Date(n.created_at).toLocaleDateString()}</p>
-                  </div>
-                ))}
-                {data.notices.length === 0 && <div className="bg-white rounded-xl shadow-sm p-10 text-center text-gray-400">No notices</div>}
-              </div>
-            </>
-          )}
-
+        {tab === 'dashboard' && <DeanDashboardTab dashData={dashData} />}
+        {tab === 'departments' && <DeanDepartmentsTab />}
+        {tab === 'hods' && <DeanHODsTab />}
+        {tab === 'faculty' && <DeanFacultyTab departments={departments} />}
+        {tab === 'students' && <DeanStudentsTab departments={departments} />}
+        {tab === 'academics' && <DeanAcademicsTab />}
+        {tab === 'exams' && <DeanExamsTab departments={departments} />}
+        {tab === 'timetable' && <DeanTimetableTab departments={departments} />}
+        {tab === 'leaves' && <DeanLeavesTab departments={departments} />}
+        {tab === 'notices' && <Notices />}
+        {tab === 'reports' && <DeanReportsTab departments={departments} />}
+        {tab === 'notifications' && (
+          <>
+            <h1 className="text-2xl font-bold text-[#7B1113] mb-6">Notifications</h1>
+            <StudentNotificationsCard />
+          </>
+        )}
+        {tab === 'profile' && <DeanProfileTab />}
       </main>
     </MainLayout>
   )
