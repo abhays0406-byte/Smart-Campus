@@ -338,7 +338,7 @@ router.get('/dean', protect, authorize('dean'), async (req, res) => {
 })
 
 // Director/Dean ka data
-router.get('/director', protect, async (req, res) => {
+router.get('/director', protect, authorize('director'), async (req, res) => {
   try {
     const [depts, students, teachers, attendance, fees, recentExams, notices, teacherAttendance] = await Promise.all([
       pool.query(`

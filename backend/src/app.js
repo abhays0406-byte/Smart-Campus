@@ -46,6 +46,7 @@ app.use('/api/parent', require('./routes/parent.routes'));
 app.use('/api/teacher', require('./routes/teacher.routes'));
 app.use('/api/hod', require('./routes/hod.routes'));
 app.use('/api/dean', require('./routes/dean.routes'));
+app.use('/api/director', require('./routes/director.routes'));
 app.use('/api/portal', require('./routes/portal.routes'));
 app.use('/api/notifications', require('./routes/notifications.routes'));
 app.use('/api/assignments', require('./routes/assignments.routes'));
