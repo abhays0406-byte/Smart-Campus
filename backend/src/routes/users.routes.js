@@ -3,9 +3,10 @@ const router = express.Router()
 const pool = require('../config/db')
 const bcrypt = require('bcryptjs')
 const protect = require('../middleware/auth.middleware')
+const { authorize } = require('../middleware/auth.middleware')
 
 // GET all users
-router.get('/', protect, async (req, res) => {
+router.get('/', protect, authorize('super_admin', 'college_admin'), async (req, res) => {
   try {
     const result = await pool.query(
       'SELECT id, name, email, role, is_active, created_at FROM users ORDER BY created_at DESC'
@@ -17,10 +18,13 @@ router.get('/', protect, async (req, res) => {
 })
 
 // POST create user
-router.post('/', protect, async (req, res) => {
+router.post('/', protect, authorize('super_admin', 'college_admin'), async (req, res) => {
   const { name, email, password, role } = req.body
   if (!name || !email || !password || !role)
     return res.status(400).json({ message: 'All fields required' })
+  if (req.user.role !== 'super_admin' && role === 'super_admin') {
+    return res.status(403).json({ message: 'Only Super Admin can create Super Admin accounts' })
+  }
   try {
     const hash = await bcrypt.hash(password, 10)
     const result = await pool.query(
@@ -61,7 +65,10 @@ router.patch('/password', protect, async (req, res) => {
 })
 
 // PATCH toggle active
-router.patch('/:id/toggle', protect, async (req, res) => {
+router.patch('/:id/toggle', protect, authorize('super_admin', 'college_admin'), async (req, res) => {
+  if (Number(req.params.id) === req.user.id) {
+    return res.status(400).json({ message: 'Cannot deactivate your own account' })
+  }
   try {
     const result = await pool.query(
       'UPDATE users SET is_active = NOT is_active WHERE id = $1 RETURNING id, is_active',
@@ -74,7 +81,10 @@ router.patch('/:id/toggle', protect, async (req, res) => {
 })
 
 // DELETE user
-router.delete('/:id', protect, async (req, res) => {
+router.delete('/:id', protect, authorize('super_admin', 'college_admin'), async (req, res) => {
+  if (Number(req.params.id) === req.user.id) {
+    return res.status(400).json({ message: 'Cannot delete your own account' })
+  }
   try {
     await pool.query('DELETE FROM users WHERE id = $1', [req.params.id])
     res.json({ message: 'User deleted' })

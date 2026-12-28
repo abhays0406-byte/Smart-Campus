@@ -23,6 +23,7 @@ export default function Login() {
       else if (role === 'parent') navigate('/parent')
       else if (role === 'director') navigate('/director')
       else if (role === 'dean') navigate('/dean')
+      else if (role === 'super_admin') navigate('/super-admin')
       else navigate('/dashboard')
     } catch (err) {
       setError(err.response?.data?.message || 'Login failed')

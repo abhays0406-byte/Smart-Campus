@@ -7,6 +7,7 @@ import {
 
 const navByRole = {
   super_admin: [
+    { label: 'Super Admin', icon: Home, to: '/super-admin' },
     { label: 'Dashboard', icon: LayoutDashboard, to: '/dashboard' },
     { label: 'Users', icon: Users, to: '/users' },
     { label: 'Students', icon: GraduationCap, to: '/students' },

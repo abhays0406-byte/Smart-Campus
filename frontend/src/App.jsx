@@ -20,6 +20,7 @@ import DirectorDashboard from './pages/DirectorDashboard'
 import StudentPortal from './pages/StudentPortal'
 import TeacherPortal from './pages/TeacherPortal'
 import HODPortal from './pages/HODPortal'
+import SuperAdminPortal from './pages/SuperAdminPortal'
 
 const PrivateRoute = ({ children }) => {
   const token = localStorage.getItem('token')
@@ -65,6 +66,7 @@ export default function App() {
         <Route path="/parent" element={<PortalRoute roles={['parent']}><ParentPortal /></PortalRoute>} />
         <Route path="/director" element={<PortalRoute roles={['director']}><DirectorDashboard /></PortalRoute>} />
         <Route path="/dean" element={<PortalRoute roles={['dean']}><DeanDashboard /></PortalRoute>} />
+        <Route path="/super-admin" element={<PortalRoute roles={['super_admin']}><SuperAdminPortal /></PortalRoute>} />
         <Route path="/" element={<LandingPage />} />
         <Route path="*" element={<Navigate to="/login" />} />
       </Routes>
