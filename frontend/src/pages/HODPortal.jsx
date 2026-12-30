@@ -3,8 +3,9 @@ import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
 import {
   BarChart2, Users, GraduationCap, ClipboardList, BookOpen,
-  FileText, Calendar, FileCheck, Bell, FileSpreadsheet, BellRing, UserCircle
+  FileText, Calendar, FileCheck, Bell, FileSpreadsheet, BellRing, UserCircle, Sparkles
 } from 'lucide-react'
+import SmartCampusAIHub from '../components/ai/SmartCampusAIHub'
 import HODDashboardTab from '../components/hod/HODDashboardTab'
 import HODFacultyTab from '../components/hod/HODFacultyTab'
 import HODStudentsTab from '../components/hod/HODStudentsTab'
@@ -31,6 +32,7 @@ const tabs = [
   { key: 'reports', label: 'Reports', icon: FileSpreadsheet },
   { key: 'notifications', label: 'Notifications', icon: BellRing },
   { key: 'profile', label: 'Profile', icon: UserCircle },
+  { key: 'ai', label: 'AI Assistant', icon: Sparkles },
 ]
 
 export default function HODPortal() {
@@ -107,6 +109,7 @@ export default function HODPortal() {
           </>
         )}
         {tab === 'profile' && <HODProfileTab />}
+        {tab === 'ai' && <SmartCampusAIHub role="hod" />}
       </main>
     </MainLayout>
   )

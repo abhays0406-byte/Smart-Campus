@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { Users, ClipboardList, Calendar, Bell, CheckCircle, XCircle, Clock, Save, BookOpen, GraduationCap, UserCircle, BellRing, FolderOpen, BarChart3 } from 'lucide-react'
+import { Users, ClipboardList, Calendar, Bell, CheckCircle, XCircle, Clock, Save, BookOpen, GraduationCap, UserCircle, BellRing, FolderOpen, BarChart3, Sparkles } from 'lucide-react'
+import SmartCampusAIHub from '../components/ai/SmartCampusAIHub'
 import TeacherAssignmentsTab from '../components/assignments/TeacherAssignmentsTab'
 import TeacherClassesTab from '../components/teacher/TeacherClassesTab'
 import TeacherProfileTab from '../components/teacher/TeacherProfileTab'
@@ -25,6 +26,7 @@ const tabs = [
   { key: 'notices', label: 'Notices', icon: Bell },
   { key: 'notifications', label: 'Notifications', icon: BellRing },
   { key: 'profile', label: 'Profile', icon: UserCircle },
+  { key: 'ai', label: 'AI Assistant', icon: Sparkles },
 ]
 
 export default function TeacherPortal() {
@@ -304,6 +306,7 @@ export default function TeacherPortal() {
         )}
 
         {tab === 'profile' && <TeacherProfileTab />}
+        {tab === 'ai' && <SmartCampusAIHub role="teacher" />}
       </main>
     </MainLayout>
   )

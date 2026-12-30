@@ -4,8 +4,9 @@ import API from '../services/api'
 import {
   BarChart2, Users, ShieldCheck, Landmark, Building2, UserCog,
   BookOpen, IndianRupee, FileCheck, Bell, FileSpreadsheet,
-  Settings, BellRing, UserCircle
+  Settings, BellRing, UserCircle, Sparkles
 } from 'lucide-react'
+import SmartCampusAIHub from '../components/ai/SmartCampusAIHub'
 import SuperAdminOverviewTab from '../components/superadmin/SuperAdminOverviewTab'
 import SuperAdminUsersTab from '../components/superadmin/SuperAdminUsersTab'
 import SuperAdminRolesTab from '../components/superadmin/SuperAdminRolesTab'
@@ -34,6 +35,7 @@ const tabs = [
   { key: 'settings', label: 'System Settings', icon: Settings },
   { key: 'notifications', label: 'Notifications', icon: BellRing },
   { key: 'profile', label: 'Profile', icon: UserCircle },
+  { key: 'ai', label: 'AI Assistant', icon: Sparkles },
 ]
 
 export default function SuperAdminPortal() {
@@ -108,6 +110,7 @@ export default function SuperAdminPortal() {
           </>
         )}
         {tab === 'profile' && <SuperAdminProfileTab />}
+        {tab === 'ai' && <SmartCampusAIHub role="super_admin" />}
       </main>
     </MainLayout>
   )
