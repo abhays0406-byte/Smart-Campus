@@ -829,6 +829,48 @@ async function initTables() {
 
       CREATE INDEX IF NOT EXISTS idx_director_audit_created
         ON director_audit_logs (director_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS system_settings (
+        id SERIAL PRIMARY KEY,
+        setting_key VARCHAR(100) NOT NULL UNIQUE,
+        setting_value JSONB NOT NULL DEFAULT '{}'::jsonb,
+        category VARCHAR(50) NOT NULL DEFAULT 'general',
+        updated_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS role_permissions (
+        id SERIAL PRIMARY KEY,
+        role_name VARCHAR(40) NOT NULL UNIQUE,
+        display_name VARCHAR(80) NOT NULL,
+        permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS super_admin_profiles (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+        employee_id VARCHAR(50) NULL,
+        designation VARCHAR(100) NOT NULL DEFAULT 'Super Administrator',
+        phone VARCHAR(25) NULL,
+        office_location VARCHAR(150) NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS super_admin_audit_logs (
+        id SERIAL PRIMARY KEY,
+        admin_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        action VARCHAR(80) NOT NULL,
+        target_type VARCHAR(50) NOT NULL,
+        target_id INTEGER NULL,
+        details JSONB NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_super_admin_audit_created
+        ON super_admin_audit_logs (created_at DESC);
     `)
     console.log('✓ attendance_requests, feedback, assignments, academics, timetable, exam & fee tables ready')
   } catch (err) {
