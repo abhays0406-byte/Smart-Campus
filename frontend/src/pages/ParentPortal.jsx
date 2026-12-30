@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
 import MainLayout from '../layouts/MainLayout'
 import API from '../services/api'
-import { Users, ClipboardList, FileText, IndianRupee, Bell, Calendar, BookOpen, Briefcase, Check, CheckCheck, Download, AlertTriangle, Sparkles } from 'lucide-react'
+import { Users, ClipboardList, FileText, IndianRupee, Bell, Calendar, BookOpen, Briefcase, Check, CheckCheck, Download, AlertTriangle, Sparkles, Layers } from 'lucide-react'
 import SmartCampusAIHub from '../components/ai/SmartCampusAIHub'
+import SmartCampusHubTab from '../components/campus/SmartCampusHubTab'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { useNavigate } from 'react-router-dom'
@@ -19,6 +20,7 @@ const tabs = [
   { key: 'notices', label: 'Notices', icon: Bell },
   { key: 'notifications', label: 'Notifications', icon: Bell },
   { key: 'ai', label: 'AI Assistant', icon: Sparkles },
+  { key: 'campus_hub', label: 'Campus Hub', icon: Layers },
 ]
 
 export default function ParentPortal() {
@@ -535,6 +537,7 @@ export default function ParentPortal() {
           </div>
         )}
         {tab === 'ai' && <SmartCampusAIHub role="parent" studentId={activeChildId} />}
+        {tab === 'campus_hub' && <SmartCampusHubTab role="parent" />}
       </main>
     </MainLayout>
   )

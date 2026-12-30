@@ -52,6 +52,7 @@ app.use('/api/portal', require('./routes/portal.routes'));
 app.use('/api/notifications', require('./routes/notifications.routes'));
 app.use('/api/assignments', require('./routes/assignments.routes'));
 app.use('/api/ai', require('./routes/ai.routes'));
+app.use('/api/campus', require('./routes/campus.routes'));
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'SMART CAMPUS API is running' });

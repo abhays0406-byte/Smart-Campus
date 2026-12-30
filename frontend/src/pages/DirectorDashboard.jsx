@@ -4,9 +4,10 @@ import API from '../services/api'
 import {
   BarChart2, Building2, ShieldCheck, Users, GraduationCap,
   BookOpen, ClipboardList, IndianRupee, Server, FileCheck,
-  Bell, FileSpreadsheet, BellRing, UserCircle, Sparkles
+  Bell, FileSpreadsheet, BellRing, UserCircle, Sparkles, Layers
 } from 'lucide-react'
 import SmartCampusAIHub from '../components/ai/SmartCampusAIHub'
+import SmartCampusHubTab from '../components/campus/SmartCampusHubTab'
 import DirectorOverviewTab from '../components/director/DirectorOverviewTab'
 import DirectorDepartmentsTab from '../components/director/DirectorDepartmentsTab'
 import DirectorLeadershipTab from '../components/director/DirectorLeadershipTab'
@@ -37,6 +38,7 @@ const tabs = [
   { key: 'notifications', label: 'Notifications', icon: BellRing },
   { key: 'profile', label: 'Profile', icon: UserCircle },
   { key: 'ai', label: 'AI Assistant', icon: Sparkles },
+  { key: 'campus_hub', label: 'Campus Hub', icon: Layers },
 ]
 
 export default function DirectorDashboard() {
@@ -112,6 +114,7 @@ export default function DirectorDashboard() {
         )}
         {tab === 'profile' && <DirectorProfileTab />}
         {tab === 'ai' && <SmartCampusAIHub role="director" />}
+        {tab === 'campus_hub' && <SmartCampusHubTab role="director" />}
       </main>
     </MainLayout>
   )

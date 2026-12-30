@@ -25,7 +25,8 @@ import StudentFeesTab from '../components/student/StudentFeesTab'
 import StudentProfileTab from '../components/student/StudentProfileTab'
 import StudentServicesTab from '../components/student/StudentServicesTab'
 import SmartCampusAIHub from '../components/ai/SmartCampusAIHub'
-import { User as UserIcon, Briefcase, Sparkles } from 'lucide-react'
+import SmartCampusHubTab from '../components/campus/SmartCampusHubTab'
+import { User as UserIcon, Briefcase, Sparkles, Layers } from 'lucide-react'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -43,6 +44,7 @@ const tabs = [
   { key: 'att_request', label: 'Extra Attendance', icon: FileUp },
   { key: 'feedback', label: 'Feedback', icon: MessageSquare },
   { key: 'ai', label: 'AI Assistant', icon: Sparkles },
+  { key: 'campus_hub', label: 'Campus Hub', icon: Layers },
 ]
 
 const StarRating = ({ value, onChange }) => (
@@ -379,6 +381,7 @@ export default function StudentPortal() {
           </>
         )}
         {tab === 'ai' && <SmartCampusAIHub role="student" />}
+        {tab === 'campus_hub' && <SmartCampusHubTab role="student" />}
       </main>
     </MainLayout>
   )

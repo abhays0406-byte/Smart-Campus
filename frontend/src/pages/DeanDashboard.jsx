@@ -4,9 +4,10 @@ import API from '../services/api'
 import {
   BarChart2, Building2, UserCheck, Users, GraduationCap,
   BookOpen, FileText, Calendar, FileCheck, Bell,
-  FileSpreadsheet, BellRing, UserCircle, Sparkles
+  FileSpreadsheet, BellRing, UserCircle, Sparkles, Layers
 } from 'lucide-react'
 import SmartCampusAIHub from '../components/ai/SmartCampusAIHub'
+import SmartCampusHubTab from '../components/campus/SmartCampusHubTab'
 import DeanDashboardTab from '../components/dean/DeanDashboardTab'
 import DeanDepartmentsTab from '../components/dean/DeanDepartmentsTab'
 import DeanHODsTab from '../components/dean/DeanHODsTab'
@@ -36,6 +37,7 @@ const tabs = [
   { key: 'notifications', label: 'Notifications', icon: BellRing },
   { key: 'profile', label: 'Profile', icon: UserCircle },
   { key: 'ai', label: 'AI Assistant', icon: Sparkles },
+  { key: 'campus_hub', label: 'Campus Hub', icon: Layers },
 ]
 
 export default function DeanDashboard() {
@@ -110,6 +112,7 @@ export default function DeanDashboard() {
         )}
         {tab === 'profile' && <DeanProfileTab />}
         {tab === 'ai' && <SmartCampusAIHub role="dean" />}
+        {tab === 'campus_hub' && <SmartCampusHubTab role="dean" />}
       </main>
     </MainLayout>
   )
