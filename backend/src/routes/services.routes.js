@@ -45,7 +45,7 @@ async function notifyUser(client, userId, title, message, type = 'info') {
 // 1, 2, 3. SERVICE REQUESTS (leave, complaint, bonafide, id_card)
 // ============================================================================
 const createRequestSchema = z.object({
-  service_type: z.enum(['leave', 'complaint', 'bonafide', 'id_card']),
+  service_type: z.enum(['leave', 'complaint', 'bonafide', 'id_card', 'character_certificate', 'transfer_certificate']),
   title: z.string().trim().min(1).max(150),
   description: z.string().trim().min(1).max(3000),
   details: z.record(z.string(), z.any()).nullable().optional(),

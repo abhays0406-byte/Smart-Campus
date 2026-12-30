@@ -15,15 +15,19 @@ export default function SmartCampusHubTab({ role = 'student' }) {
   const [qrSessions, setQrSessions] = useState([])
   const [qrTokenInput, setQrTokenInput] = useState('')
   const [hallTickets, setHallTickets] = useState([])
+  const [marksCorrections, setMarksCorrections] = useState([])
   const [concessions, setConcessions] = useState([])
   const [libraryTx, setLibraryTx] = useState([])
   const [tickets, setTickets] = useState([])
-  const [transport, setTransport] = useState({ routes: [], my_allocation: null })
+  const [transport, setTransport] = useState({ routes: [], my_allocation: null, allocations: [] })
   const [hostel, setHostel] = useState({ rooms: [], my_allocation: null, requests: [] })
   const [polls, setPolls] = useState([])
 
   const [ticketForm, setTicketForm] = useState({ category: 'general', priority: 'medium', subject: '', description: '', is_confidential: false })
   const [concessionForm, setConcessionForm] = useState({ concession_type: 'scholarship', amount: '', reason: '' })
+  const [hostelReqForm, setHostelReqForm] = useState({ request_type: 'leave', details: '' })
+  const [roomForm, setRoomForm] = useState({ hostel_name: 'Boys Hostel A', room_number: '', capacity: 2, monthly_fee: 4000 })
+  const [routeForm, setRouteForm] = useState({ route_code: '', route_name: '', vehicle_number: '', driver_name: '', monthly_fee: 1500 })
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -47,13 +51,17 @@ export default function SmartCampusHubTab({ role = 'student' }) {
       setConcessions(conRes.data.concessions || [])
       setLibraryTx(libRes.data.transactions || [])
       setTickets(hdRes.data.tickets || [])
-      setTransport(trRes.data || { routes: [], my_allocation: null })
+      setTransport(trRes.data || { routes: [], my_allocation: null, allocations: [] })
       setHostel(hoRes.data || { rooms: [], my_allocation: null, requests: [] })
       setPolls(poRes.data.polls || [])
 
       if (role === 'teacher' || role === 'hod') {
         const qrRes = await API.get('/campus/qr-attendance/sessions')
         setQrSessions(qrRes.data.sessions || [])
+      }
+      if (['teacher', 'hod', 'dean', 'director', 'super_admin'].includes(role)) {
+        const mcRes = await API.get('/campus/marks-corrections')
+        setMarksCorrections(mcRes.data.requests || [])
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load Campus Hub')
@@ -121,6 +129,17 @@ export default function SmartCampusHubTab({ role = 'student' }) {
     }
   }
 
+  const handleTicketAction = async (id, status, escalationLevel) => {
+    setError('')
+    try {
+      await API.patch(`/campus/helpdesk/${id}`, { status, escalation_level: escalationLevel })
+      setMsg(`Ticket #${id} updated to ${status}`)
+      await loadAll()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update ticket')
+    }
+  }
+
   const handleCreateConcession = async (e) => {
     e.preventDefault()
     setError('')
@@ -132,6 +151,89 @@ export default function SmartCampusHubTab({ role = 'student' }) {
       await loadAll()
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to submit concession')
+    }
+  }
+
+  const handleReviewConcession = async (id, status) => {
+    setError('')
+    try {
+      await API.patch(`/campus/concessions/${id}/review`, { status })
+      setMsg(`Concession #${id} ${status}`)
+      await loadAll()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to review concession')
+    }
+  }
+
+  const handleReviewMarksCorrection = async (id, status) => {
+    setError('')
+    try {
+      await API.patch(`/campus/marks-corrections/${id}/review`, { status })
+      setMsg(`Marks correction #${id} ${status}`)
+      await loadAll()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to review marks correction')
+    }
+  }
+
+  const handleReturnBook = async (txId) => {
+    setError('')
+    try {
+      await API.patch(`/campus/library/transactions/${txId}/return`)
+      setMsg(`Book transaction #${txId} returned`)
+      await loadAll()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to return book')
+    }
+  }
+
+  const handleCreateHostelReq = async (e) => {
+    e.preventDefault()
+    setError('')
+    try {
+      await API.post('/campus/hostel/requests', hostelReqForm)
+      setMsg('Hostel request submitted')
+      setHostelReqForm({ request_type: 'leave', details: '' })
+      await loadAll()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to submit hostel request')
+    }
+  }
+
+  const handleReviewHostelReq = async (id, status) => {
+    setError('')
+    try {
+      await API.patch(`/campus/hostel/requests/${id}/review`, { status })
+      setMsg(`Hostel request #${id} ${status}`)
+      await loadAll()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to review hostel request')
+    }
+  }
+
+  const handleCreateRoom = async (e) => {
+    e.preventDefault()
+    setError('')
+    try {
+      await API.post('/campus/hostel/rooms', roomForm)
+      setMsg('Hostel room created')
+      setRoomForm({ hostel_name: 'Boys Hostel A', room_number: '', capacity: 2, monthly_fee: 4000 })
+      await loadAll()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to create room')
+    }
+  }
+
+  const handleCreateRoute = async (e) => {
+    e.preventDefault()
+    setError('')
+    try {
+      await API.post('/campus/transport/routes', routeForm)
+      setMsg('Transport route created')
+      setRouteForm({ route_code: '', route_name: '', vehicle_number: '', driver_name: '', monthly_fee: 1500 })
+      await loadAll()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to create route')
     }
   }
 
@@ -290,6 +392,27 @@ export default function SmartCampusHubTab({ role = 'student' }) {
                 )}
               </div>
 
+              {['teacher', 'hod', 'dean', 'director', 'super_admin'].includes(role) && (
+                <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 space-y-2">
+                  <h2 className="text-sm font-semibold text-[#142B4A]">Marks Correction Requests ({marksCorrections.length})</h2>
+                  {marksCorrections.length === 0 ? (
+                    <p className="text-xs text-gray-400">No marks correction requests.</p>
+                  ) : (
+                    marksCorrections.map((mc) => (
+                      <div key={mc.id} className="p-3 rounded-lg bg-gray-50 border text-xs flex flex-wrap items-center justify-between gap-2">
+                        <span>{mc.student_name} · {mc.exam_title}: {mc.current_marks ?? '-'} → {mc.requested_marks} ({mc.status})</span>
+                        {['hod', 'dean', 'super_admin'].includes(role) && mc.status === 'pending' && (
+                          <div className="flex gap-1.5">
+                            <button type="button" onClick={() => handleReviewMarksCorrection(mc.id, 'approved')} className="px-2 py-1 rounded bg-emerald-600 text-white text-[11px]">Approve</button>
+                            <button type="button" onClick={() => handleReviewMarksCorrection(mc.id, 'rejected')} className="px-2 py-1 rounded bg-red-600 text-white text-[11px]">Reject</button>
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
               {role === 'student' && (
                 <form onSubmit={handleCreateConcession} className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
                   <select value={concessionForm.concession_type} onChange={(e) => setConcessionForm({ ...concessionForm, concession_type: e.target.value })} className="px-3 py-2 text-xs border rounded-lg bg-white">
@@ -311,9 +434,17 @@ export default function SmartCampusHubTab({ role = 'student' }) {
                 ) : (
                   <div className="space-y-2">
                     {concessions.map((c) => (
-                      <div key={c.id} className="p-3 rounded-lg bg-gray-50 border text-xs flex justify-between">
-                        <span>{c.concession_type} · ₹{c.amount} — {c.reason}</span>
-                        <span className="font-semibold uppercase">{c.status}</span>
+                      <div key={c.id} className="p-3 rounded-lg bg-gray-50 border text-xs flex flex-wrap items-center justify-between gap-2">
+                        <span>{c.student_name ? `${c.student_name} · ` : ''}{c.concession_type} · ₹{c.amount} — {c.reason}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold uppercase">{c.status}</span>
+                          {['super_admin', 'director'].includes(role) && c.status === 'pending' && (
+                            <>
+                              <button type="button" onClick={() => handleReviewConcession(c.id, 'approved')} className="px-2 py-1 rounded bg-emerald-600 text-white text-[11px]">Approve</button>
+                              <button type="button" onClick={() => handleReviewConcession(c.id, 'rejected')} className="px-2 py-1 rounded bg-red-600 text-white text-[11px]">Reject</button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -349,19 +480,44 @@ export default function SmartCampusHubTab({ role = 'student' }) {
                 </label>
               </form>
 
-              <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100">
-                <h2 className="text-sm font-semibold text-[#142B4A] mb-3">Helpdesk Tickets ({tickets.length}) & Library Transactions ({libraryTx.length})</h2>
+              <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 space-y-2">
+                <h2 className="text-sm font-semibold text-[#142B4A]">Helpdesk Tickets ({tickets.length})</h2>
                 {tickets.length === 0 ? (
                   <p className="text-xs text-gray-400">No helpdesk tickets yet.</p>
                 ) : (
-                  <div className="space-y-2">
-                    {tickets.map((t) => (
-                      <div key={t.id} className="p-3 rounded-lg bg-gray-50 border text-xs flex justify-between">
-                        <span>[{t.category} / {t.priority}] {t.subject}</span>
+                  tickets.map((t) => (
+                    <div key={t.id} className="p-3 rounded-lg bg-gray-50 border text-xs flex flex-wrap items-center justify-between gap-2">
+                      <span>[{t.category} / {t.priority}] {t.subject} {t.is_confidential ? '(Confidential)' : ''}</span>
+                      <div className="flex items-center gap-2">
                         <span className="uppercase font-semibold">{t.status}</span>
+                        {['super_admin', 'director', 'dean', 'hod'].includes(role) && !['resolved', 'closed'].includes(t.status) && (
+                          <>
+                            <button type="button" onClick={() => handleTicketAction(t.id, 'escalated', (t.escalation_level || 0) + 1)} className="px-2 py-1 rounded bg-amber-600 text-white text-[11px]">Escalate</button>
+                            <button type="button" onClick={() => handleTicketAction(t.id, 'resolved', t.escalation_level)} className="px-2 py-1 rounded bg-emerald-600 text-white text-[11px]">Resolve</button>
+                          </>
+                        )}
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 space-y-2">
+                <h2 className="text-sm font-semibold text-[#142B4A]">Library Transactions ({libraryTx.length})</h2>
+                {libraryTx.length === 0 ? (
+                  <p className="text-xs text-gray-400">No library transactions recorded.</p>
+                ) : (
+                  libraryTx.map((tx) => (
+                    <div key={tx.id} className="p-3 rounded-lg bg-gray-50 border text-xs flex items-center justify-between">
+                      <span>{tx.book_title} · {tx.borrower_name} (Due: {String(tx.due_date).slice(0, 10)})</span>
+                      <div className="flex items-center gap-2">
+                        <span className="uppercase font-semibold">{tx.status} {Number(tx.fine_amount) > 0 ? `· Fine ₹${tx.fine_amount}` : ''}</span>
+                        {['super_admin', 'college_admin', 'hod', 'teacher'].includes(role) && tx.status === 'issued' && (
+                          <button type="button" onClick={() => handleReturnBook(tx.id)} className="px-2 py-1 rounded bg-[#142B4A] text-white text-[11px]">Return</button>
+                        )}
+                      </div>
+                    </div>
+                  ))
                 )}
               </div>
             </div>
@@ -369,15 +525,49 @@ export default function SmartCampusHubTab({ role = 'student' }) {
 
           {subTab === 'campus' && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 space-y-2">
-                <h2 className="text-sm font-semibold text-[#142B4A] flex items-center gap-1.5"><Bus size={15} /> Transport Routes</h2>
-                <p className="text-xs text-gray-500">Active routes: {transport.routes?.length || 0}</p>
+              <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 space-y-3">
+                <h2 className="text-sm font-semibold text-[#142B4A] flex items-center gap-1.5"><Bus size={15} /> Transport Routes ({transport.routes?.length || 0})</h2>
                 {transport.my_allocation && <p className="text-xs text-emerald-700">Assigned: {transport.my_allocation.route_code}</p>}
+                {['super_admin', 'director'].includes(role) && (
+                  <form onSubmit={handleCreateRoute} className="space-y-2 border-t pt-2">
+                    <input type="text" required placeholder="Code (e.g. R-01)" value={routeForm.route_code} onChange={(e) => setRouteForm({ ...routeForm, route_code: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border rounded" />
+                    <input type="text" required placeholder="Route Name" value={routeForm.route_name} onChange={(e) => setRouteForm({ ...routeForm, route_name: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border rounded" />
+                    <input type="text" required placeholder="Vehicle #" value={routeForm.vehicle_number} onChange={(e) => setRouteForm({ ...routeForm, vehicle_number: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border rounded" />
+                    <input type="text" required placeholder="Driver Name" value={routeForm.driver_name} onChange={(e) => setRouteForm({ ...routeForm, driver_name: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border rounded" />
+                    <button type="submit" className="w-full py-1.5 rounded bg-[#142B4A] text-white text-xs">Add Route</button>
+                  </form>
+                )}
               </div>
-              <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 space-y-2">
-                <h2 className="text-sm font-semibold text-[#142B4A] flex items-center gap-1.5"><Building size={15} /> Hostel Management</h2>
-                <p className="text-xs text-gray-500">Rooms: {hostel.rooms?.length || 0} · Requests: {hostel.requests?.length || 0}</p>
+
+              <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 space-y-3">
+                <h2 className="text-sm font-semibold text-[#142B4A] flex items-center gap-1.5"><Building size={15} /> Hostel ({hostel.rooms?.length || 0} rooms)</h2>
+                {role === 'student' && (
+                  <form onSubmit={handleCreateHostelReq} className="space-y-2 border-t pt-2">
+                    <select value={hostelReqForm.request_type} onChange={(e) => setHostelReqForm({ ...hostelReqForm, request_type: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border rounded bg-white">
+                      <option value="leave">Hostel Leave</option>
+                      <option value="visitor">Visitor Pass</option>
+                      <option value="maintenance">Maintenance</option>
+                    </select>
+                    <input type="text" required placeholder="Request details..." value={hostelReqForm.details} onChange={(e) => setHostelReqForm({ ...hostelReqForm, details: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border rounded" />
+                    <button type="submit" className="w-full py-1.5 rounded bg-[#7B1113] text-white text-xs">Submit Hostel Request</button>
+                  </form>
+                )}
+                {['super_admin', 'director'].includes(role) && (
+                  <form onSubmit={handleCreateRoom} className="space-y-2 border-t pt-2">
+                    <input type="text" required placeholder="Room # (e.g. A-101)" value={roomForm.room_number} onChange={(e) => setRoomForm({ ...roomForm, room_number: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border rounded" />
+                    <button type="submit" className="w-full py-1.5 rounded bg-[#142B4A] text-white text-xs">Add Hostel Room</button>
+                  </form>
+                )}
+                {(hostel.requests || []).slice(0, 3).map((hr) => (
+                  <div key={hr.id} className="p-2 rounded bg-gray-50 border text-[11px] flex items-center justify-between gap-1">
+                    <span>{hr.request_type}: {hr.details} ({hr.status})</span>
+                    {['super_admin', 'director', 'hod'].includes(role) && hr.status === 'pending' && (
+                      <button type="button" onClick={() => handleReviewHostelReq(hr.id, 'approved')} className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px]">Approve</button>
+                    )}
+                  </div>
+                ))}
               </div>
+
               <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 space-y-2">
                 <h2 className="text-sm font-semibold text-[#142B4A] flex items-center gap-1.5"><BarChart2 size={15} /> Campus Polls</h2>
                 {polls.length === 0 ? (

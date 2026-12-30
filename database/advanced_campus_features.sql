@@ -184,3 +184,19 @@ CREATE TABLE IF NOT EXISTS campus_poll_votes (
   created_at TIMESTAMP NOT NULL DEFAULT NOW(),
   UNIQUE (poll_id, user_id)
 );
+
+-- P4/P7/P12 Extensions on existing tables (idempotent)
+ALTER TABLE student_service_requests
+  DROP CONSTRAINT IF EXISTS student_service_requests_service_type_check;
+ALTER TABLE student_service_requests
+  ADD CONSTRAINT student_service_requests_service_type_check
+  CHECK (service_type IN ('leave', 'complaint', 'bonafide', 'id_card', 'character_certificate', 'transfer_certificate'));
+
+ALTER TABLE placement_applications
+  ADD COLUMN IF NOT EXISTS interview_date TIMESTAMP NULL,
+  ADD COLUMN IF NOT EXISTS interview_mode VARCHAR(40) NULL,
+  ADD COLUMN IF NOT EXISTS interview_location VARCHAR(150) NULL;
+
+INSERT INTO system_settings (setting_key, setting_value, category)
+VALUES ('library_policy', '{"daily_fine_inr":5,"default_loan_days":14}'::jsonb, 'library')
+ON CONFLICT (setting_key) DO NOTHING;

@@ -13,7 +13,7 @@ function calcClassesNeededFor75(present, total) {
 }
 
 async function getStudentScopedData(studentId) {
-  const [profRes, attRes, subAttRes, examRes, upExamRes, assignRes] = await Promise.all([
+    const [profRes, attRes, subAttRes, examRes, upExamRes, assignRes, placeRes, helpRes, eventRes] = await Promise.all([
     pool.query(
       `SELECT sp.roll_number, sp.semester, sp.section, sp.department_id, d.code AS dept_code, d.name AS dept_name
        FROM student_profiles sp LEFT JOIN departments d ON d.id = sp.department_id WHERE sp.user_id = $1`,
@@ -50,6 +50,9 @@ async function getStudentScopedData(studentId) {
        WHERE sp.user_id = $1 AND a.status = 'published' AND s.id IS NULL ORDER BY a.due_at ASC NULLS LAST LIMIT 10`,
       [studentId]
     ),
+    pool.query(`SELECT COUNT(*)::int AS active_drives FROM placement_drives WHERE is_active = true`),
+    pool.query(`SELECT COUNT(*)::int AS open_tickets FROM helpdesk_tickets WHERE requester_id = $1 AND status IN ('open','in_progress','escalated')`, [studentId]),
+    pool.query(`SELECT COUNT(*)::int AS registered_events FROM event_registrations WHERE student_id = $1`, [studentId]),
   ]);
 
   const prof = profRes.rows[0] || {};
@@ -81,11 +84,14 @@ async function getStudentScopedData(studentId) {
     examAvgPct,
     upcomingExams: upExamRes.rows,
     pendingAssignments: assignRes.rows,
+    placementDrivesActive: placeRes.rows[0]?.active_drives || 0,
+    openHelpdeskTickets: helpRes.rows[0]?.open_tickets || 0,
+    registeredEvents: eventRes.rows[0]?.registered_events || 0,
     summaryText: `Department: ${prof.dept_code || 'N/A'} Sem ${prof.semester || '-'}; Attendance: ${
       overallPct != null ? `${overallPct}% (${presentAtt}/${totalAtt})` : 'No records yet'
     }; Published Exam Avg: ${examAvgPct != null ? `${examAvgPct}%` : 'No published results'}; Pending Assignments: ${
       assignRes.rows.length
-    }; Upcoming Exams: ${upExamRes.rows.length}.`,
+    }; Upcoming Exams: ${upExamRes.rows.length}; Active Placement Drives: ${placeRes.rows[0]?.active_drives || 0}; Open Helpdesk Tickets: ${helpRes.rows[0]?.open_tickets || 0}; Registered Events: ${eventRes.rows[0]?.registered_events || 0}.`,
   };
 }
 
