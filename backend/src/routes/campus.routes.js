@@ -201,8 +201,17 @@ router.patch('/hall-tickets/:id/attendance', authorize('teacher', 'hod', 'dean',
     return res.status(400).json({ message: 'attendance_status must be present or absent' });
   }
   try {
+    const htRes = await pool.query(
+      `SELECT ht.id, e.department_id FROM exam_hall_tickets ht JOIN examinations e ON e.id = ht.exam_id WHERE ht.id = $1`,
+      [id]
+    );
+    if (htRes.rows.length === 0) return res.status(404).json({ message: 'Hall ticket not found' });
+    const allowedDepts = await resolveAuthorizedDeptIds(req.user);
+    if (allowedDepts !== null && !allowedDepts.includes(htRes.rows[0].department_id)) {
+      return res.status(403).json({ message: 'Cannot update exam attendance outside authorized department(s)' });
+    }
     const up = await pool.query(`UPDATE exam_hall_tickets SET attendance_status = $1 WHERE id = $2 RETURNING *`, [attendance_status, id]);
-    if (up.rows.length === 0) return res.status(404).json({ message: 'Hall ticket not found' });
+    await logWorkflowAudit(req.user, 'exam_attendance_marked', 'exam_hall_tickets', id, { attendance_status });
     res.json({ hall_ticket: up.rows[0] });
   } catch (err) {
     console.error('PATCH /api/campus/hall-tickets/:id/attendance error:', err);
@@ -240,6 +249,12 @@ router.post('/marks-corrections', authorize('teacher', 'hod'), async (req, res) 
     return res.status(400).json({ message: 'exam_id, student_id, non-negative requested_marks, and reason are required' });
   }
   try {
+    const exRes = await pool.query(`SELECT id, department_id FROM examinations WHERE id = $1`, [Number(exam_id)]);
+    if (exRes.rows.length === 0) return res.status(404).json({ message: 'Examination not found' });
+    const allowedDepts = await resolveAuthorizedDeptIds(req.user);
+    if (allowedDepts !== null && !allowedDepts.includes(exRes.rows[0].department_id)) {
+      return res.status(403).json({ message: 'Cannot submit marks correction outside authorized department(s)' });
+    }
     const cur = await pool.query(`SELECT marks_obtained FROM exam_results WHERE exam_id = $1 AND student_id = $2`, [Number(exam_id), Number(student_id)]);
     const ins = await pool.query(
       `INSERT INTO marks_correction_requests (exam_id, student_id, requested_by, current_marks, requested_marks, reason)
@@ -646,10 +661,22 @@ router.get('/hostel', async (req, res) => {
         [req.user.id]
       )).rows[0] || null;
       requests = (await pool.query(`SELECT * FROM hostel_requests WHERE student_id = $1 ORDER BY created_at DESC`, [req.user.id])).rows;
-    } else if (['super_admin', 'director', 'hod', 'college_admin'].includes(req.user.role)) {
-      requests = (await pool.query(
-        `SELECT hreq.*, u.name AS student_name FROM hostel_requests hreq JOIN users u ON u.id = hreq.student_id ORDER BY hreq.created_at DESC LIMIT 30`
-      )).rows;
+    } else if (['super_admin', 'director', 'dean', 'hod', 'college_admin'].includes(req.user.role)) {
+      const allowedDepts = await resolveAuthorizedDeptIds(req.user);
+      if (allowedDepts !== null && allowedDepts.length === 0) {
+        requests = [];
+      } else {
+        const params = [];
+        const where = allowedDepts !== null ? (params.push(allowedDepts), 'WHERE sp.department_id = ANY($1)') : '';
+        requests = (await pool.query(
+          `SELECT hreq.*, u.name AS student_name, sp.department_id
+           FROM hostel_requests hreq
+           JOIN users u ON u.id = hreq.student_id
+           LEFT JOIN student_profiles sp ON sp.user_id = hreq.student_id
+           ${where} ORDER BY hreq.created_at DESC LIMIT 30`,
+          params
+        )).rows;
+      }
     }
     res.json({ rooms, my_allocation: myAllocation, requests });
   } catch (err) {
@@ -748,14 +775,30 @@ router.patch('/hostel/requests/:id/review', authorize('super_admin', 'director',
 router.get('/placements/applications', async (req, res) => {
   try {
     const isAdmin = ['super_admin', 'director', 'dean', 'hod'].includes(req.user.role);
+    if (!isAdmin) {
+      const r = await pool.query(
+        `SELECT pa.*, pd.company_name, pd.role_title, u.name AS student_name, sp.roll_number, sp.department_id
+         FROM placement_applications pa
+         JOIN placement_drives pd ON pd.id = pa.drive_id
+         JOIN users u ON u.id = pa.student_id
+         LEFT JOIN student_profiles sp ON sp.user_id = pa.student_id
+         WHERE pa.student_id = $1 ORDER BY pa.created_at DESC LIMIT 50`,
+        [req.user.id]
+      );
+      return res.json({ applications: r.rows });
+    }
+    const allowedDepts = await resolveAuthorizedDeptIds(req.user);
+    if (allowedDepts !== null && allowedDepts.length === 0) return res.json({ applications: [] });
+    const params = [];
+    const where = allowedDepts !== null ? (params.push(allowedDepts), 'WHERE sp.department_id = ANY($1)') : '';
     const r = await pool.query(
-      `SELECT pa.*, pd.company_name, pd.role_title, u.name AS student_name, sp.roll_number
+      `SELECT pa.*, pd.company_name, pd.role_title, u.name AS student_name, sp.roll_number, sp.department_id
        FROM placement_applications pa
        JOIN placement_drives pd ON pd.id = pa.drive_id
        JOIN users u ON u.id = pa.student_id
        LEFT JOIN student_profiles sp ON sp.user_id = pa.student_id
-       ${isAdmin ? '' : 'WHERE pa.student_id = $1'} ORDER BY pa.created_at DESC LIMIT 50`,
-      isAdmin ? [] : [req.user.id]
+       ${where} ORDER BY pa.created_at DESC LIMIT 50`,
+      params
     );
     res.json({ applications: r.rows });
   } catch (err) {
@@ -768,6 +811,16 @@ router.patch('/placements/applications/:id', authorize('super_admin', 'director'
   const id = Number(req.params.id);
   const { status, interview_date, interview_mode, interview_location, remarks } = req.body || {};
   try {
+    const appRes = await pool.query(
+      `SELECT pa.id, sp.department_id FROM placement_applications pa
+       LEFT JOIN student_profiles sp ON sp.user_id = pa.student_id WHERE pa.id = $1`,
+      [id]
+    );
+    if (appRes.rows.length === 0) return res.status(404).json({ message: 'Application not found' });
+    const allowedDepts = await resolveAuthorizedDeptIds(req.user);
+    if (allowedDepts !== null && !allowedDepts.includes(appRes.rows[0].department_id)) {
+      return res.status(403).json({ message: 'Cannot update placement application outside authorized department(s)' });
+    }
     const up = await pool.query(
       `UPDATE placement_applications
        SET status = COALESCE($1, status), interview_date = COALESCE($2, interview_date),
@@ -776,12 +829,32 @@ router.patch('/placements/applications/:id', authorize('super_admin', 'director'
        WHERE id = $6 RETURNING *`,
       [status || null, interview_date || null, interview_mode || null, interview_location || null, remarks || null, id]
     );
-    if (up.rows.length === 0) return res.status(404).json({ message: 'Application not found' });
     await logWorkflowAudit(req.user, 'placement_application_updated', 'placement_applications', id, { status: up.rows[0].status });
     res.json({ application: up.rows[0] });
   } catch (err) {
     console.error('PATCH /api/campus/placements/applications/:id error:', err);
     res.status(500).json({ message: 'Failed to update placement application' });
+  }
+});
+
+router.get('/events/registrations', async (req, res) => {
+  try {
+    const isStaff = ['super_admin', 'director', 'dean', 'hod', 'teacher'].includes(req.user.role);
+    const params = isStaff ? [] : [req.user.id];
+    const r = await pool.query(
+      `SELECT er.*, ce.title AS event_title, ce.event_date, u.name AS student_name, sp.roll_number
+       FROM event_registrations er
+       JOIN campus_events ce ON ce.id = er.event_id
+       JOIN users u ON u.id = er.student_id
+       LEFT JOIN student_profiles sp ON sp.user_id = er.student_id
+       ${isStaff ? '' : 'WHERE er.student_id = $1'}
+       ORDER BY er.created_at DESC LIMIT 50`,
+      params
+    );
+    res.json({ registrations: r.rows });
+  } catch (err) {
+    console.error('GET /api/campus/events/registrations error:', err);
+    res.status(500).json({ message: 'Failed to load event registrations' });
   }
 });
 
