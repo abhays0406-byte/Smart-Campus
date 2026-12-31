@@ -19,6 +19,16 @@ async function resolveAuthorizedDeptIds(user, db = pool) {
   return null; // institution-wide for super_admin, director, college_admin
 }
 
+async function isTeacherAssignedToExam(teacherId, exam, db = pool) {
+  const r = await db.query(
+    `SELECT 1 FROM timetable
+     WHERE teacher_id = $1 AND department_id = $2 AND semester = $3 AND subject = $4
+     LIMIT 1`,
+    [teacherId, exam.department_id, exam.semester, exam.subject]
+  );
+  return r.rows.length > 0;
+}
+
 async function logWorkflowAudit(user, action, targetType, targetId, details, db = pool) {
   const payload = details ? JSON.stringify(details) : null;
   try {
@@ -196,19 +206,30 @@ router.post('/hall-tickets/issue', authorize('hod', 'dean', 'super_admin'), asyn
 
 router.patch('/hall-tickets/:id/attendance', authorize('teacher', 'hod', 'dean', 'super_admin'), async (req, res) => {
   const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: 'Valid hall ticket ID is required' });
+  }
   const { attendance_status } = req.body || {};
   if (!['present', 'absent'].includes(attendance_status)) {
     return res.status(400).json({ message: 'attendance_status must be present or absent' });
   }
   try {
     const htRes = await pool.query(
-      `SELECT ht.id, e.department_id FROM exam_hall_tickets ht JOIN examinations e ON e.id = ht.exam_id WHERE ht.id = $1`,
+      `SELECT ht.id, e.department_id, e.semester, e.subject
+       FROM exam_hall_tickets ht JOIN examinations e ON e.id = ht.exam_id WHERE ht.id = $1`,
       [id]
     );
     if (htRes.rows.length === 0) return res.status(404).json({ message: 'Hall ticket not found' });
-    const allowedDepts = await resolveAuthorizedDeptIds(req.user);
-    if (allowedDepts !== null && !allowedDepts.includes(htRes.rows[0].department_id)) {
-      return res.status(403).json({ message: 'Cannot update exam attendance outside authorized department(s)' });
+    if (req.user.role === 'teacher') {
+      const assigned = await isTeacherAssignedToExam(req.user.id, htRes.rows[0]);
+      if (!assigned) {
+        return res.status(403).json({ message: 'Cannot update exam attendance for an unassigned examination' });
+      }
+    } else {
+      const allowedDepts = await resolveAuthorizedDeptIds(req.user);
+      if (allowedDepts !== null && !allowedDepts.includes(htRes.rows[0].department_id)) {
+        return res.status(403).json({ message: 'Cannot update exam attendance outside authorized department(s)' });
+      }
     }
     const up = await pool.query(`UPDATE exam_hall_tickets SET attendance_status = $1 WHERE id = $2 RETURNING *`, [attendance_status, id]);
     await logWorkflowAudit(req.user, 'exam_attendance_marked', 'exam_hall_tickets', id, { attendance_status });
@@ -245,21 +266,30 @@ router.get('/marks-corrections', authorize('teacher', 'hod', 'dean', 'director',
 
 router.post('/marks-corrections', authorize('teacher', 'hod'), async (req, res) => {
   const { exam_id, student_id, requested_marks, reason } = req.body || {};
-  if (!exam_id || !student_id || requested_marks == null || Number(requested_marks) < 0 || !reason) {
-    return res.status(400).json({ message: 'exam_id, student_id, non-negative requested_marks, and reason are required' });
+  const examId = Number(exam_id);
+  const studentId = Number(student_id);
+  if (!Number.isInteger(examId) || examId <= 0 || !Number.isInteger(studentId) || studentId <= 0 || requested_marks == null || Number(requested_marks) < 0 || !reason) {
+    return res.status(400).json({ message: 'Valid exam_id, student_id, non-negative requested_marks, and reason are required' });
   }
   try {
-    const exRes = await pool.query(`SELECT id, department_id FROM examinations WHERE id = $1`, [Number(exam_id)]);
+    const exRes = await pool.query(`SELECT id, department_id, semester, subject FROM examinations WHERE id = $1`, [examId]);
     if (exRes.rows.length === 0) return res.status(404).json({ message: 'Examination not found' });
-    const allowedDepts = await resolveAuthorizedDeptIds(req.user);
-    if (allowedDepts !== null && !allowedDepts.includes(exRes.rows[0].department_id)) {
-      return res.status(403).json({ message: 'Cannot submit marks correction outside authorized department(s)' });
+    if (req.user.role === 'teacher') {
+      const assigned = await isTeacherAssignedToExam(req.user.id, exRes.rows[0]);
+      if (!assigned) {
+        return res.status(403).json({ message: 'Cannot submit marks correction for an unassigned examination' });
+      }
+    } else {
+      const allowedDepts = await resolveAuthorizedDeptIds(req.user);
+      if (allowedDepts !== null && !allowedDepts.includes(exRes.rows[0].department_id)) {
+        return res.status(403).json({ message: 'Cannot submit marks correction outside authorized department(s)' });
+      }
     }
-    const cur = await pool.query(`SELECT marks_obtained FROM exam_results WHERE exam_id = $1 AND student_id = $2`, [Number(exam_id), Number(student_id)]);
+    const cur = await pool.query(`SELECT marks_obtained FROM exam_results WHERE exam_id = $1 AND student_id = $2`, [examId, studentId]);
     const ins = await pool.query(
       `INSERT INTO marks_correction_requests (exam_id, student_id, requested_by, current_marks, requested_marks, reason)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [Number(exam_id), Number(student_id), req.user.id, cur.rows[0]?.marks_obtained ?? null, Number(requested_marks), String(reason).trim()]
+      [examId, studentId, req.user.id, cur.rows[0]?.marks_obtained ?? null, Number(requested_marks), String(reason).trim()]
     );
     res.status(201).json({ request: ins.rows[0] });
   } catch (err) {
